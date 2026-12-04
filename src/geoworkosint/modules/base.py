@@ -21,7 +21,7 @@ import numpy as np
 from ..geo import LocalGrid
 
 #: The parts of an observation record a module reads.
-OBSERVATION_PARTS = ("kind", "value", "units", "uncertainty", "reference_frame")
+OBSERVATION_PARTS = ("kind", "value", "units", "uncertainty", "reference_frame", "tamper_probability")
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ class InputError(ValueError):
 class LogLikelihoodField:
     """Natural-log likelihood (up to an additive constant) at every cell of a grid."""
 
-    grid: LocalGrid
+    grid: Any  # a LocalGrid or an infer.CellSet: anything with latlon(), shape and describe()
     values: np.ndarray
     module: str
     module_version: str

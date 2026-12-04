@@ -123,11 +123,11 @@ def test_detects_orphan_test_id(repo):
 
 def test_requires_tests_for_next_phase_requirements(repo):
     """Covers: T-GOV-002"""
-    # R-029 (graphic-content shielding, phase 5) has no tests yet: fine now, an error once phase 4 is current.
-    r = compliance.Report(); compliance.check_traceability(repo, r, current_phase=3)
-    assert not any(f.code == "rtm-no-test" and "R-029" in f.message for f in r.findings)
-    r = compliance.Report(); compliance.check_traceability(repo, r, current_phase=4)
-    assert any(f.code == "rtm-no-test" and "R-029" in f.message for f in r.findings)
+    # R-026 (review workflow, phase 8) has no tests yet: fine now, an error once phase 7 is current.
+    r = compliance.Report(); compliance.check_traceability(repo, r, current_phase=6)
+    assert not any(f.code == "rtm-no-test" and "R-026" in f.message for f in r.findings)
+    r = compliance.Report(); compliance.check_traceability(repo, r, current_phase=7)
+    assert any(f.code == "rtm-no-test" and "R-026" in f.message for f in r.findings)
 
 
 def test_coverage_marker_must_be_on_a_covers_line(repo):

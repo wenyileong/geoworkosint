@@ -23,11 +23,11 @@ R-021,F2,Acquisition,Acquisition must record the method tool version and paramet
 R-022,F2,Acquisition,Derived material must be linked to its source and the transformation applied,VAULT-05;EXTRACT-02,T-VAULT-007;T-EXTRACT-002,Implemented,
 R-023,F11,Content credentials,Provenance manifests on ingested media must be read and their validation state recorded,EXTRACT-03;EXTRACT-05,T-EXTRACT-002;T-EXTRACT-005,Implemented,
 R-024,F3,Analysis and interpretation,Embedded metadata must be recorded with its source and reliability rather than treated as fact,EXTRACT-03;EXTRACT-04,T-EXTRACT-003;T-EXTRACT-004,Implemented,
-R-025,F4,Validation,Analytical results must state uncertainty and be reproducible,INFER-01;INFER-06;MOD-02,T-MOD-004,Planned,Module fields are reproducible from Phase 3; model runs arrive with the inference engine in Phase 4
+R-025,F4,Validation,Analytical results must state uncertainty and be reproducible,INFER-01;INFER-04;INFER-06;MOD-02,T-MOD-004;T-INFER-001;T-INFER-003;T-INFER-005;T-RUN-001,Implemented,
 R-026,F4,Review,Findings must be reviewed by a second competent person before being finalised,REVIEW-01,,Planned,
 R-027,F7,Export,Exports must carry metadata in a form a tribunal can ingest,EXPORT-01;REPORT-01,,Planned,
 R-028,F8,Data protection,Processing of personal data must have a recorded lawful basis retention limits and redaction,DP-01;VAULT-07,,Planned,
-R-029,F1,Investigator wellbeing,Graphic material must be shielded by default and access to it recorded,SAFE-01,,Planned,
+R-029,F1,Investigator wellbeing,Graphic material must be shielded by default and access to it recorded,SAFE-01,T-SAFE-001,Planned,Test to be written with the media workbench in Phase 5
 R-030,F9,Time-stamp tokens,Independent time attestation should not depend on a single authority,LEDGER-05B,,Planned,OpenTimestamps planned for Phase 9
 R-031,F5,Retention and schedules,A schedule of all material held and how each item was used must be producible on demand,INV-01;INV-02,T-INV-001;T-INV-002,Implemented,
 R-032,F1,Chain of custody,Each transfer of custody must be recorded attributed and verifiable at both ends,CUSTODY-01;CUSTODY-05;CUSTODY-06,T-CUSTODY-001;T-CUSTODY-005,Implemented,
@@ -40,3 +40,10 @@ R-038,F4,Validation,Each analytical method must be shown to recover known ground
 R-039,F3,Analysis and interpretation,Computations must state their reference frames and units and use established geodesy,GEO-01;GEO-02,T-GEO-001;T-GEO-002;T-GEO-003,Implemented,
 R-040,F1,Digital security,Tools that hold case material must not be reachable from other machines or other websites,UI-01;UI-04,T-UI-001;T-UI-004,Implemented,
 R-041,F1,Analysis and interpretation,Results must be presented so that investigators can inspect them and their uncertainty in the language they work in,UI-02;UI-03,T-UI-002;T-UI-003,Implemented,
+R-042,F3,Analysis and interpretation,Embedded metadata may support a location only with a stated probability that it was forged,MOD-03,T-MOD-005,Implemented,
+R-043,F4,Validation,Every prior used in an analysis must be named and recorded with its parameters and sources,INFER-02;GEODATA-02,T-INFER-002;T-GEODATA-002,Implemented,
+R-044,F2,Acquisition,Reference data used in analysis must be traceable to its source licence retrieval date and stated accuracy,GEODATA-01;GEODATA-03;INFER-06,T-GEODATA-001;T-GEODATA-003;T-RUN-001,Implemented,Phase 4 exit gate
+R-045,F4,Validation,Conflicting sources and suspect inputs must be flagged for review rather than silently resolved,INFER-05,T-INFER-004,Implemented,Phase 4 exit gate
+R-046,F4,Validation,Combined analyses must contain the truth within their stated uncertainty on synthetic ground truth,INFER-03;INFER-01,T-CAL-001,Implemented,Phase 4 exit gate
+R-047,F2,Acquisition,Reference data fetched online must be captured with a record of the request and its source,GEODATA-04,T-GEODATA-004,Planned,Phase 5
+R-048,F1,Analysis and interpretation,Maps shown to investigators must not fetch data from the internet unless configured and recorded,GEODATA-05;UI-05,T-GEODATA-005;T-UI-005,Planned,Phase 5; the reference preview of Phase 4 draws without a basemap

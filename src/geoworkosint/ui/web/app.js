@@ -132,7 +132,7 @@
   }
   function route() {
     const page = (location.hash.replace(/^#\//, "") || "overview").split("?")[0];
-    S.page = ["overview", "simulator", "calibration", "geodesy", "cases", "methods"].includes(page) ? page : "overview";
+    S.page = ["overview", "simulator", "calibration", "geodesy", "reference", "cases", "methods"].includes(page) ? page : "overview";
     document.querySelectorAll(".sidenav a").forEach((a) => a.classList.toggle("active", a.dataset.page === S.page));
     render();
   }
@@ -141,7 +141,7 @@
     const main = document.getElementById("main");
     main.replaceChildren();
     ({ overview: renderOverview, simulator: renderSimulator, calibration: renderCalibration, geodesy: renderGeodesy,
-      cases: renderCases, methods: renderMethods })[S.page](main);
+      reference: renderReference, cases: renderCases, methods: renderMethods })[S.page](main);
   }
 
   // ------------------------------------------------------------------ overview
@@ -179,7 +179,8 @@
 
   // ------------------------------------------------------------------ scenario workbench
   const SIM_DEFAULTS = { mode: "resection", frame: "true_north", points: 5, min_distance_m: 500, max_distance_m: 5000,
-    sigma_deg: 1, outlier_probability: 0, point_sigma_m: 0, seed: 1 };
+    sigma_deg: 1, outlier_probability: 0, point_sigma_m: 0, metadata: "yes", metadata_sigma_m: 30, tamper_probability: 0.2,
+    force_tamper: "none", prior: "uniform", seed: 1 };
   function simForm(values, opts) {
     const f = {};
     f.mode = select([["resection", "sim.mode_resection"], ["intersection", "sim.mode_intersection"]], values.mode);
@@ -190,17 +191,32 @@
     f.sigma_deg = num(values.sigma_deg, { min: 0.01, max: 30, step: 0.1 });
     f.outlier_probability = num(values.outlier_probability, { min: 0, max: 0.5, step: 0.01 });
     f.point_sigma_m = num(values.point_sigma_m, { min: 0, max: 1000, step: 1 });
-    const sync = () => { if (f.mode.value === "intersection") f.frame.value = "true_north"; f.frame.disabled = f.mode.value === "intersection"; };
-    f.mode.addEventListener("change", sync); sync();
-    const nodes = [field("sim.mode", f.mode, "sim.mode_note"), field("sim.frame", f.frame, "sim.frame_note"), field("sim.points", f.points),
+    f.metadata = select([["yes", "sim.metadata_yes"], ["no", "sim.metadata_no"]], values.metadata);
+    f.metadata_sigma_m = num(values.metadata_sigma_m, { min: 1, max: 10000, step: 1 });
+    f.tamper_probability = num(values.tamper_probability, { min: 0.001, max: 0.999, step: 0.01 });
+    f.force_tamper = select([["none", "sim.force_none"], ["genuine", "sim.force_genuine"], ["tampered", "sim.force_tampered"]], values.force_tamper);
+    const metaBox = el("fieldset", { class: "plain-fieldset" }, [el("legend", { i18n: "sim.metadata_group" }),
+      field("sim.metadata", f.metadata, "sim.metadata_note"), field("sim.metadata_sigma", f.metadata_sigma_m),
+      field("sim.tamper", f.tamper_probability, "sim.tamper_note"), field("sim.force", f.force_tamper, "sim.force_note")]);
+    const sync = () => {
+      if (f.mode.value === "intersection") f.frame.value = "true_north"; f.frame.disabled = f.mode.value === "intersection";
+      const off = f.metadata.value === "no"; [f.metadata_sigma_m, f.tamper_probability, f.force_tamper].forEach((x) => { x.disabled = off; });
+    };
+    f.mode.addEventListener("change", sync); f.metadata.addEventListener("change", sync); sync();
+    const nodes = [el("fieldset", { class: "plain-fieldset" }, [el("legend", { i18n: "sim.bearings_group" }),
+      field("sim.mode", f.mode, "sim.mode_note"), field("sim.frame", f.frame, "sim.frame_note"), field("sim.points", f.points),
       el("div", { class: "pair" }, [field("sim.min_distance", f.min_distance_m), field("sim.max_distance", f.max_distance_m)]),
       field("sim.sigma", f.sigma_deg, "sim.sigma_note"), field("sim.outliers", f.outlier_probability, "sim.outliers_note"),
-      field("sim.point_sigma", f.point_sigma_m, "sim.point_sigma_note")];
+      field("sim.point_sigma", f.point_sigma_m, "sim.point_sigma_note")]), metaBox];
+    if (opts && opts.prior) {
+      f.prior = select([["uniform", "sim.prior_uniform"], ["demo_land", "sim.prior_land"]], values.prior);
+      nodes.push(field("sim.prior", f.prior, "sim.prior_note"));
+    }
     if (opts && opts.seed) { f.seed = num(values.seed, { min: 0, step: 1 }); nodes.push(field("sim.seed", f.seed, "sim.seed_note")); }
     const read = () => {
       const p = {};
-      for (const k of ["mode", "frame"]) p[k] = f[k].value;
-      for (const k of ["points", "min_distance_m", "max_distance_m", "sigma_deg", "outlier_probability", "point_sigma_m"]) p[k] = f[k].value;
+      for (const k of ["mode", "frame", "metadata", "force_tamper"]) p[k] = f[k].value;
+      for (const k of ["points", "min_distance_m", "max_distance_m", "sigma_deg", "outlier_probability", "point_sigma_m", "metadata_sigma_m", "tamper_probability"]) p[k] = f[k].value;
       return p;
     };
     return { f, nodes, read };
@@ -208,24 +224,24 @@
   function renderSimulator(main) {
     main.append(...header("simulator"));
     const values = Object.assign({}, SIM_DEFAULTS, S.sim || {});
-    const form = simForm(values, { seed: true });
+    const form = simForm(values, { seed: true, prior: true });
     const result = el("div", {}, [el("div", { class: "card empty", i18n: "sim.empty" })]);
     const go = el("button", { class: "btn", type: "button", i18n: "sim.generate" });
     const fileInput = el("input", { type: "file", accept: ".json,application/json", class: "sr-only", id: "scenario-file" });
     const generate = async (seed) => {
       if (seed !== undefined) form.f.seed.value = String(seed);
       const params = form.read();
-      S.sim = Object.assign({}, params, { seed: Number(form.f.seed.value) });
+      S.sim = Object.assign({}, params, { seed: Number(form.f.seed.value), prior: form.f.prior.value });
       go.classList.add("busy"); go.disabled = true;
       try {
-        S.scenario = await api("POST", "scenarios/generate", { seed: Number(form.f.seed.value), params });
+        S.scenario = await api("POST", "scenarios/generate", { seed: Number(form.f.seed.value), params, prior: form.f.prior.value });
         S.reveal = false; drawScenario(result);
       } catch (e) { fail(e); } finally { go.classList.remove("busy"); go.disabled = false; }
     };
     go.addEventListener("click", () => generate());
     fileInput.addEventListener("change", async () => {
       const file = fileInput.files[0]; if (!file) return;
-      try { S.scenario = await api("POST", "scenarios/open", { file: await file.text() }); S.reveal = false; drawScenario(result); toast(t("sim.opened")); }
+      try { S.scenario = await api("POST", "scenarios/open", { file: await file.text(), prior: form.f.prior.value }); S.reveal = false; drawScenario(result); toast(t("sim.opened")); }
       catch (e) { fail(e); } finally { fileInput.value = ""; }
     });
     const panel = el("div", { class: "card live-panel" }, [el("h2", { i18n: "sim.settings" }),
@@ -237,20 +253,12 @@
     if (S.scenario) drawScenario(result);
   }
 
-  // The boundary of the cells at or above a level, as segments (the edge of a credible region).
-  function outline(g, level) {
-    const dx = (g.x1 - g.x0) / g.cols, dy = (g.y1 - g.y0) / g.rows, inside = (r, c) => r >= 0 && r < g.rows && c >= 0 && c < g.cols && g.values[r * g.cols + c] >= level;
-    const segs = [];
-    for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) {
-      if (!inside(r, c)) continue;
-      const x0 = g.x0 + c * dx, y0 = g.y0 + r * dy, x1 = x0 + dx, y1 = y0 + dy;
-      if (!inside(r - 1, c)) segs.push([x0, y0, x1, y0]);
-      if (!inside(r + 1, c)) segs.push([x0, y1, x1, y1]);
-      if (!inside(r, c - 1)) segs.push([x0, y0, x0, y1]);
-      if (!inside(r, c + 1)) segs.push([x1, y0, x1, y1]);
-    }
-    return segs;
+  function flagChips(flags) {
+    if (!flags.length) return el("div", { class: "flag-row" }, [el("span", { class: "chip ok", i18n: "diag.no_flags" })]);
+    return el("div", { class: "flag-row" }, flags.map((f) => el("span", { class: "chip fail", text: t("flag." + f) })));
   }
+  function yesNo(b) { return t(b ? "common.yes" : "common.no"); }
+
   function drawScenario(box) {
     clearCharts();
     const s = S.scenario, f = s.fit, rel = s.bearings.length && s.bearings[0].frame === "image_axes";
@@ -258,49 +266,74 @@
     const kids = [];
     const k = [kpi(t("sim.kpi_scenario"), s.scenario_id.slice(0, 12)), kpi(t("sim.kpi_bearings"), String(s.bearings.length), TOOL)];
     if (f) {
-      k.push(kpi(t("sim.kpi_area95"), t("unit.km2", { v: fmt(Number(f.area_m2["0.95"]) / 1e6, 3) }), "#10b981"));
-      k.push(kpi(t("sim.kpi_area50"), t("unit.km2", { v: fmt(Number(f.area_m2["0.5"]) / 1e6, 3) }), "#10b981"));
+      k.push(kpi(t("sim.kpi_area95"), t("unit.km2", { v: fmt(Number(f.area_m2["0.95"]) / 1e6, 4) }), "#10b981"));
+      k.push(kpi(t("sim.kpi_area50"), t("unit.km2", { v: fmt(Number(f.area_m2["0.5"]) / 1e6, 4) }), "#10b981"));
+      k.push(kpi(t("sim.kpi_cells"), t("sim.cells_value", { n: fmt(f.grid.cells, 0), m: fmt(f.grid.finest_m, 1) }), "#f59e0b"));
       if (truthKnown) {
         k.push(kpi(t("sim.kpi_error"), t("unit.m", { v: fmt(f.map.error_m, 1) }), MAPC));
         k.push(kpi(t("sim.kpi_truth_level"), f.truth_level === null ? t("sim.outside") : pct(Number(f.truth_level)), TRUTH));
       }
     }
     kids.push(el("div", { class: "kpis" }, k));
+    if (f) kids.push(flagChips(f.diagnostics.flags));
     const reveal = el("button", { class: "btn btn-ghost", type: "button", i18n: truthKnown ? "sim.hide_truth" : "sim.reveal_truth",
       onclick: () => { S.reveal = !S.reveal; drawScenario(box); } });
     kids.push(el("div", { class: "btn-row" }, [reveal,
       el("button", { class: "btn btn-ghost", type: "button", i18n: "sim.download", onclick: () => download("scenario_" + s.scenario_id.slice(0, 12) + ".json", s.file) })]));
+    if (truthKnown && s.metadata.length) kids.push(el("p", { class: "small muted", text: t(s.truth.forged ? "sim.truth_forged" : "sim.truth_genuine") }));
     kids.push(el("div", { class: "spacer" }));
     const mapCard = el("div", { class: "card" }, [el("h2", { i18n: "sim.map" }), guide(rel ? "map_relative" : "map")]);
     const plotNode = el("div", {});
     mapCard.append(plotNode);
     kids.push(mapCard);
+    const diagCard = f ? el("div", { class: "card" }, [el("h2", { i18n: "diag.title" }), guide("diagnostics")]) : null;
+    const diagNode = el("div", {});
+    if (diagCard) {
+      const d = f.diagnostics;
+      diagCard.append(diagNode);
+      if (d.forgery.length) diagCard.append(el("h3", { i18n: "diag.forgery" }), table([{ key: "col.constraint", id: "constraint" },
+        { key: "col.stated_tamper", num: true, get: (r) => pct(Number(r.stated_tamper_probability)) },
+        { key: "col.posterior_tamper", num: true, get: (r) => pct(Number(r.posterior_tamper_probability)) },
+        { key: "col.flagged", get: (r) => yesNo(r.suspected_forgery) }], d.forgery));
+      if (d.conflicts.length) diagCard.append(el("h3", { i18n: "diag.conflicts" }), table([{ key: "col.constraint", id: "constraint" },
+        { key: "col.overlap", num: true, get: (r) => fmt(r.overlap_with_rest, 4) }, { key: "col.flagged", get: (r) => yesNo(r.conflict) }], d.conflicts));
+      diagCard.append(el("h3", { i18n: "diag.gross" }), table([{ key: "col.point", id: "point_id" },
+        { key: "col.residual", num: true, get: (r) => fmt(r.residual_deg, 2) }, { key: "col.sds", num: true, get: (r) => fmt(r.standard_deviations, 1) },
+        { key: "col.flagged", get: (r) => yesNo(r.suspected_gross_error) }], d.gross_bearings));
+      diagCard.append(el("h3", { i18n: "diag.sensitivity" }), table([{ key: "col.factor", num: true, get: (r) => fmt(r.uncertainty_factor, 2) },
+        { key: "col.area_ratio", num: true, get: (r) => fmt(r.area95_ratio, 3) }, { key: "col.shift", num: true, get: (r) => fmt(r.map_shift_m, 1) },
+        { key: "col.overlap", num: true, get: (r) => fmt(r.overlap, 4) }], d.sensitivity));
+      if (d.tamper_robustness.length) diagCard.append(el("h3", { i18n: "diag.tamper" }), table([{ key: "col.assumed_tamper", num: true, get: (r) => pct(Number(r.tamper_probability)) },
+        { key: "col.shift", num: true, get: (r) => fmt(r.map_shift_m, 1) }, { key: "col.overlap", num: true, get: (r) => fmt(r.overlap, 4) }], d.tamper_robustness));
+    }
     const issueCard = el("div", { class: "card" }, [el("h2", { i18n: "sim.issues" }), issuesList(s.issues)]);
     const obsCard = el("div", { class: "card" }, [el("h2", { i18n: "sim.observations" }),
       table([{ key: "col.point", id: "id" }, { key: "col.azimuth", num: true, get: (b) => fmt(b.azimuth_deg, 4) },
         { key: "col.sigma_deg", num: true, get: (b) => fmt(b.sigma_deg, 3) }, { key: "col.frame", get: (b) => t("frame." + b.frame) }], s.bearings),
       el("h3", { i18n: "sim.points_title" }),
       table([{ key: "col.point", id: "id" }, { key: "col.lat", cls: "mono", id: "lat_deg" }, { key: "col.lon", cls: "mono", id: "lon_deg" },
-        { key: "col.sigma_m", num: true, get: (p) => fmt(p.sigma_m, 3) }], s.points)]);
+        { key: "col.sigma_m", num: true, get: (p) => fmt(p.sigma_m, 3) }], s.points),
+      s.metadata.length ? el("h3", { i18n: "sim.metadata_title" }) : null,
+      s.metadata.length ? table([{ key: "col.lat", cls: "mono", id: "lat_deg" }, { key: "col.lon", cls: "mono", id: "lon_deg" },
+        { key: "col.sigma_m", num: true, get: (p) => fmt(p.sigma_m, 1) }, { key: "col.stated_tamper", num: true, get: (p) => pct(Number(p.tamper_probability)) }], s.metadata) : null]);
     const fitCard = f ? el("div", { class: "card" }, [el("h2", { i18n: "sim.record" }), el("dl", { class: "small" }, [
-      el("dt", { i18n: "sim.module" }), el("dd", { class: "mono", text: f.module.name + " " + f.module.version + "  " + JSON.stringify(f.module.params) }),
+      el("dt", { i18n: "sim.constraints" }), el("dd", { class: "mono break", text: f.constraints.map((c) => c.module + " " + c.module_version + " " + JSON.stringify(c.params)).join("; ") }),
+      el("dt", { i18n: "sim.prior_used" }), el("dd", { class: "mono break", text: JSON.stringify(f.prior) }),
+      f.layer ? el("dt", { i18n: "sim.layer" }) : null, f.layer ? el("dd", { class: "break", text: f.layer.title + " (" + f.layer.licence + ")" }) : null,
       el("dt", { i18n: "sim.grid" }), el("dd", { class: "mono break", text: JSON.stringify(f.grid) }),
       el("dt", { i18n: "sim.digest" }), el("dd", { class: "mono break", text: f.digest })])]) : null;
+    if (diagCard) kids.push(el("div", { class: "spacer" }), diagCard);
     kids.push(el("div", { class: "spacer" }), el("div", { class: "grid grid-2" }, [issueCard, obsCard]));
     if (fitCard) kids.push(el("div", { class: "spacer" }), fitCard);
     box.replaceChildren(...kids);
 
-    // layers, in metres east and north of the mean of the known points
+    // layers, in metres east and north of the centre of the analysis region
     const layers = [];
     if (f) {
-      // The overview is left out where the detail grid covers it, so the two never mix.
-      const cg = f.coarse, fg = f.fine, cdx = (cg.x1 - cg.x0) / cg.cols, cdy = (cg.y1 - cg.y0) / cg.rows;
-      const coarseValues = cg.values.map((v, i) => { const x = cg.x0 + (i % cg.cols + 0.5) * cdx, y = cg.y0 + (Math.floor(i / cg.cols) + 0.5) * cdy;
-        return x >= fg.x0 && x <= fg.x1 && y >= fg.y0 && y <= fg.y1 ? 0 : v; });
-      layers.push(Object.assign({ type: "image", label: t("map.overview"), palette: "density", alpha: 0.35, floor: 0.01, valueLabel: t("map.density"), bounds: false }, cg, { values: coarseValues }));
-      layers.push(Object.assign({ type: "image", label: t("map.detail"), palette: "density", valueLabel: t("map.density") }, f.fine));
-      layers.push({ type: "lines", label: t("map.region95"), segments: outline(f.regions, 1), color: "#4338ca", width: 1.6, dash: [5, 3] });
-      layers.push({ type: "lines", label: t("map.region50"), segments: outline(f.regions, 2), color: "#4338ca", width: 2.2 });
+      if (f.layer) layers.push({ type: "lines", label: t("map.layer"), segments: f.layer.segments, color: "#78716c", width: 1.5, bounds: false });
+      layers.push({ type: "cells", label: t("map.posterior"), valueLabel: t("map.density"), x: f.cells.x, y: f.cells.y, size: f.cells.size, value: f.cells.value });
+      layers.push({ type: "lines", label: t("map.region95"), segments: f.outline95, color: "#4338ca", width: 1.6, dash: [5, 3] });
+      layers.push({ type: "lines", label: t("map.region50"), segments: f.outline50, color: "#4338ca", width: 2.2 });
     }
     const reach = 1.6 * Math.max(...s.points.map((p) => Math.hypot(p.x, p.y)), 100);
     if (!rel) {
@@ -309,20 +342,31 @@
         const dir = s.params.mode === "intersection" ? 1 : -1;  // resection: the observer lies behind the point
         return [p.x, p.y, p.x + dir * reach * Math.sin(az), p.y + dir * reach * Math.cos(az)];
       });
-      layers.push({ type: "lines", label: t("map.bearings"), segments: segs, color: TOOL, width: 1.4, dash: [6, 4] });
+      layers.push({ type: "lines", label: t("map.bearings"), segments: segs, color: TOOL, width: 1.4, dash: [6, 4], bounds: false });
     }
     layers.push({ type: "points", label: t(s.params.mode === "intersection" ? "map.observers" : "map.landmarks"), shape: "diamond", size: 7, color: TOOL, labels: true,
       data: s.points.map((p) => ({ x: p.x, y: p.y, label: p.id, tip: p.id + "\n" + p.lat_deg + ", " + p.lon_deg })) });
+    if (s.metadata.length) layers.push({ type: "points", label: t("map.metadata"), shape: "square", size: 6, color: "#f59e0b",
+      data: s.metadata.map((m) => ({ x: m.x, y: m.y, label: "GPS", tip: t("map.metadata") + "\n" + m.lat_deg + ", " + m.lon_deg })) , labels: true });
     if (f) layers.push({ type: "points", label: t("map.most_likely"), shape: "cross", size: 7, color: MAPC,
       data: [{ x: f.map.x, y: f.map.y, label: "", tip: t("map.most_likely") + "\n" + f.map.lat_deg + ", " + f.map.lon_deg }] });
     if (truthKnown) layers.push({ type: "points", label: t("map.truth"), shape: "ring", size: 9, color: TRUTH,
       data: [{ x: s.truth.x, y: s.truth.y, label: "", tip: t("map.truth") + "\n" + s.truth.lat_deg + ", " + s.truth.lon_deg }] });
     const rows = s.points.map((p) => ({ kind: "known_point", id: p.id, east_m: p.x.toFixed(2), north_m: p.y.toFixed(2), lat_deg: p.lat_deg, lon_deg: p.lon_deg }));
+    s.metadata.forEach((m) => rows.push({ kind: "metadata_position", id: "", east_m: m.x.toFixed(2), north_m: m.y.toFixed(2), lat_deg: m.lat_deg, lon_deg: m.lon_deg }));
     if (f) rows.push({ kind: "most_likely_cell", id: "", east_m: f.map.x.toFixed(2), north_m: f.map.y.toFixed(2), lat_deg: f.map.lat_deg, lon_deg: f.map.lon_deg });
     if (truthKnown) rows.push({ kind: "truth", id: "", east_m: s.truth.x.toFixed(2), north_m: s.truth.y.toFixed(2), lat_deg: s.truth.lat_deg, lon_deg: s.truth.lon_deg });
     chart(plotNode, { name: "scenario_" + s.scenario_id.slice(0, 12) + "_map", title: t("sim.map"), equal: true, height: 560,
       xLabel: t("axis.east"), yLabel: t("axis.north"), xShort: t("axis.east_short"), yShort: t("axis.north_short"), layers,
       watermark: t("chart.synthetic"), csv: { columns: ["kind", "id", "east_m", "north_m", "lat_deg", "lon_deg"], rows } });
+    if (f && f.diagnostics.leave_one_out.length) {
+      const loo = f.diagnostics.leave_one_out;
+      chart(diagNode, { name: "scenario_" + s.scenario_id.slice(0, 12) + "_influence", title: t("diag.influence"), height: 260,
+        xLabel: t("axis.constraint"), yLabel: t("axis.overlap"), xShort: t("axis.constraint_short"), yShort: t("axis.overlap_short"),
+        yRange: [0, 1], xRange: [0.4, loo.length + 0.6], allowLog: false, xTicks: loo.map((r, i) => ({ x: i + 1, label: r.constraint })),
+        layers: [{ type: "bars", label: t("diag.influence_bars"), color: "#10b981", data: loo.map((r, i) => ({ x: i + 1, y: Number(r.overlap), w: 0.6 })) }],
+        csv: { columns: ["constraint", "overlap", "map_shift_m"], rows: loo } });
+    }
   }
 
   // ------------------------------------------------------------------ calibration
@@ -436,6 +480,48 @@
         el("div", { class: "pair" }, [field("geo.lat", dir.lat), field("geo.lon", dir.lon), field("geo.azimuth", dir.azimuth), field("geo.distance_in", dir.distance)]),
         el("button", { class: "btn", type: "button", i18n: "geo.compute", onclick: runDir }), el("div", { class: "spacer" }), dirOut])]));
     runInv(); runDir();
+  }
+
+  // ------------------------------------------------------------------ reference data (preview)
+  function renderReference(main) {
+    main.append(...header("reference"));
+    const v = S.ref || {};
+    const inp = (key, value, attrs) => el("input", Object.assign({ type: "text", class: "input", value: value || "", "aria-label": t(key) }, attrs || {}));
+    const fields = { path: inp("ref.path", v.path, { placeholder: t("ref.path_placeholder"), class: "input wide" }),
+      title: inp("ref.title", v.title), source: inp("ref.source", v.source), licence: inp("ref.licence", v.licence, { placeholder: "ODbL-1.0, CC-BY-4.0" }),
+      retrieved_on: inp("ref.retrieved_on", v.retrieved_on, { placeholder: "2026-12-01" }), positional_accuracy_m: inp("ref.accuracy", v.positional_accuracy_m, { placeholder: "5" }) };
+    const out = el("div", {});
+    const go = el("button", { class: "btn", type: "button", i18n: "ref.preview" });
+    go.addEventListener("click", async () => {
+      S.ref = Object.fromEntries(Object.entries(fields).map(([k, x]) => [k, x.value]));
+      const meta = Object.assign({}, S.ref); delete meta.path;
+      go.disabled = true;
+      try { S.refResult = await api("POST", "geodata/preview", { path: S.ref.path, meta }); drawReference(out); } catch (e) { fail(e); } finally { go.disabled = false; }
+    });
+    main.append(el("div", { class: "card" }, [field("ref.path", fields.path, "ref.formats"),
+      el("div", { class: "pair" }, [field("ref.title", fields.title), field("ref.source", fields.source), field("ref.licence", fields.licence, "ref.licence_note"),
+        field("ref.retrieved_on", fields.retrieved_on), field("ref.accuracy", fields.positional_accuracy_m, "ref.accuracy_note")]),
+      el("div", { class: "btn-row" }, [go]), el("p", { class: "muted small", i18n: "ref.readonly" })]), el("div", { class: "spacer" }), out);
+    if (S.refResult) drawReference(out);
+  }
+  function drawReference(out) {
+    clearCharts();
+    const r = S.refResult, L = r.layer;
+    const rows = [["ref.kind", t("ref.kind_" + L.kind)], ["ref.title", L.title], ["ref.source", L.source], ["ref.licence", L.licence],
+      ["ref.retrieved_on", L.retrieved_on], ["ref.accuracy", L.positional_accuracy_m + " m"], ["ref.format", L.driver],
+      ["ref.crs", L.source_crs.name + (L.source_crs.epsg ? " (EPSG:" + L.source_crs.epsg + ")" : "") + (L.crs_assumed ? "  " + t("ref.crs_assumed") : "")],
+      ["ref.bounds", [L.bounds.south, L.bounds.west, L.bounds.north, L.bounds.east].join(", ")], ["col.sha256", L.original_sha256]];
+    if (L.kind === "vector") rows.push(["ref.features", String(L.feature_count)], ["ref.invalid", String(L.invalid_geometries)]);
+    else rows.push(["ref.size", L.width + " x " + L.height], ["ref.values", [L.band1.min, L.band1.mean, L.band1.max].join(" / ")], ["ref.nodata", String(L.nodata)]);
+    const mapNode = el("div", {});
+    out.replaceChildren(el("div", { class: "grid grid-2" }, [
+      el("div", { class: "card" }, [el("h2", { i18n: "ref.record" }), el("dl", { class: "small" }, rows.flatMap(([k, val]) => [el("dt", { text: t(k) }), el("dd", { class: "break", text: val })]))]),
+      el("div", { class: "card" }, [el("h2", { i18n: "ref.map" }), mapNode])]));
+    const layers = [];
+    if (r.segments.length) layers.push({ type: "lines", label: t(L.kind === "raster" ? "ref.extent" : "ref.lines"), segments: r.segments, color: "#78716c", width: 1.5 });
+    if (r.points.length) layers.push({ type: "points", label: t("ref.points"), shape: "diamond", size: 6, color: TOOL, labels: r.points.length <= 50, data: r.points.map((p) => ({ x: p.x, y: p.y, label: p.label, tip: p.label })) });
+    chart(mapNode, { name: "reference_layer_preview", title: t("ref.map"), equal: true, height: 420, xLabel: t("axis.east"), yLabel: t("axis.north"),
+      xShort: t("axis.east_short"), yShort: t("axis.north_short"), layers, csv: { columns: ["x", "y", "label"], rows: r.points } });
   }
 
   // ------------------------------------------------------------------ cases (read-only)

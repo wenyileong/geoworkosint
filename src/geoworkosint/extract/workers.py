@@ -103,15 +103,21 @@ def _posix_limits(timeout_s: int):  # pragma: no cover - runs in the child proce
 
 
 def run_isolated(argv_for: "callable", data: bytes, original_name: str,
-                 timeout_s: int = DEFAULT_TIMEOUT_S) -> WorkerResult:
+                 timeout_s: int = DEFAULT_TIMEOUT_S, extra_files: dict[str, bytes] | None = None) -> WorkerResult:
     """Run ``argv_for(working_copy_path)`` on a working copy of ``data``.
 
-    ``argv_for`` receives the working copy's path and returns the argument list.
+    ``argv_for`` receives the working copy's path and returns the argument list. ``extra_files`` are
+    written beside the working copy (for example a list of points to sample); only the working copy's
+    hash is checked.
     """
     workdir = Path(tempfile.mkdtemp(prefix="gwo-extract-"))
     try:
         working = workdir / ("input" + safe_suffix(original_name))
         working.write_bytes(data)
+        for name, content in (extra_files or {}).items():
+            if "/" in name or "\\" in name or name.startswith(".") or name == working.name:
+                raise ValueError(f"unsafe extra file name {name!r}")
+            (workdir / name).write_bytes(content)
         before = hashlib.sha256(data).hexdigest()
         argv = [str(a) for a in argv_for(working)]
         start = time.monotonic()

@@ -18,8 +18,8 @@ class LocalFrame:
         pipeline = ("+proj=pipeline +step +proj=axisswap +order=2,1 "
                     "+step +proj=unitconvert +xy_in=deg +xy_out=rad "
                     "+step +proj=cart +ellps=WGS84 "
-                    f"+step +proj=topocentric +ellps=WGS84 +lat_0={origin.lat_deg!r} +lon_0={origin.lon_deg!r} "
-                    f"+h_0={origin.h_m!r}")
+                    f"+step +proj=topocentric +ellps=WGS84 +lat_0={float(origin.lat_deg)!r} +lon_0={float(origin.lon_deg)!r} "
+                    f"+h_0={float(origin.h_m)!r}")
         self._t = Transformer.from_pipeline(pipeline)
 
     def describe(self) -> dict:

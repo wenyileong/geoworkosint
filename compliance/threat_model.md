@@ -35,3 +35,5 @@ The workbench aims to make tampering **detectable**, not impossible. Anyone with
 | TM-17 | Tampering | Embedded or platform metadata is forged and taken as fact | EXTRACT-03;EXTRACT-04 | Flags inform the reviewer; they cannot prove authenticity |
 | TM-18 | Elevation of privilege | Another website or another machine drives the local interface | UI-01 | A malicious program already running as the same user can read the session token from the page |
 | TM-19 | Tampering | An analytical method states less uncertainty than it has, so results are overtrusted | SIM-02;MOD-01 | Calibration holds for the simulated error models only; real errors may differ |
+| TM-20 | Elevation of privilege | A crafted map file makes GDAL read other files or the network (for example a VRT) | GEODATA-01;EXTRACT-01 | Drivers are fixed by extension and run isolated; a GDAL vulnerability in an allowed driver remains a parser risk |
+| TM-21 | Tampering | A wrong, outdated or swapped map silently shapes a result | GEODATA-01;GEODATA-02;INFER-05;INFER-06 | Layers are hashed and ledgered and priors leak; a plausible but wrong map is caught only by review |

@@ -22,8 +22,8 @@ from geoworkosint.ui import api, i18n, server
 
 WEB = i18n.web_dir()
 NAMESPACES = ("app|top|mode|theme|a11y|nav|title|intro|guide|common|overview|col|launcher|sim|unit|map|axis|chart|cal|geo|"
-              "cases|outcome|methods|level|issue|error|frame|issues")
-PAGES = ("overview", "simulator", "calibration", "geodesy", "cases", "methods")
+              "cases|outcome|methods|level|issue|error|frame|issues|diag|flag|ref")
+PAGES = ("overview", "simulator", "calibration", "geodesy", "reference", "cases", "methods")
 
 
 @pytest.fixture(scope="module")
@@ -115,6 +115,7 @@ def test_every_documented_route_answers(srv, tmp_path):
         "/api/scenarios/generate": {"seed": 3, "params": {"points": 4}},
         "/api/calibration": {"params": {}, "runs": 10},
         "/api/cases/inspect": {"path": str(tmp_path)},
+        "/api/geodata/preview": {"path": str(tmp_path / "missing.geojson"), "meta": {}},
     }
     job = _json(srv, "POST", "/api/calibration", bodies["/api/calibration"])[1]["job_id"]
     for method, route, _ in server.ROUTES:
@@ -132,6 +133,9 @@ def test_every_documented_route_answers(srv, tmp_path):
         if route == "/api/cases/inspect":
             assert status == 400 and body["error"] == "not_a_case"
             continue
+        if route == "/api/geodata/preview":
+            assert status == 400 and body["error"] == "path_not_file"
+            continue
         if route == "/api/method_cards/{name}" and not api.method_cards():
             assert status == 404
             continue
@@ -145,15 +149,30 @@ def test_every_documented_route_answers(srv, tmp_path):
 
 
 # --------------------------------------------------------------------------- the API
-def test_scenario_view_has_layers_regions_and_a_record():
-    view = api.scenario_generate({"seed": 7, "params": {"points": 5, "sigma_deg": "1"}})
+def test_scenario_view_has_cells_regions_diagnostics_and_a_record():
+    view = api.scenario_generate({"seed": 7, "params": {"points": 5, "sigma_deg": "1", "force_tamper": "tampered"}, "prior": "demo_land"})
     f = view["fit"]
-    for layer in ("coarse", "fine", "regions"):
-        assert len(f[layer]["values"]) == f[layer]["rows"] * f[layer]["cols"]
-    assert set(f["regions"]["values"]) <= {0.0, 1.0, 2.0} and 2.0 in f["regions"]["values"]
+    c = f["cells"]
+    assert len(c["x"]) == len(c["y"]) == len(c["size"]) == len(c["value"]) and max(c["value"]) == 1.0
+    assert f["outline50"] and f["outline95"] and all(len(s) == 4 for s in f["outline95"])
     assert int(f["area_m2"]["0.5"]) < int(f["area_m2"]["0.95"])
-    assert len(f["digest"]) == 64 and f["module"]["name"] == "M1_geometry"
+    assert len(f["digest"]) == 64 and [x["module"] for x in f["constraints"]] == ["M1_geometry", "M0_metadata"]
+    assert "suspected_forgery" in f["diagnostics"]["flags"] and view["truth"]["forged"] is True
+    assert f["prior"]["name"] == "product" and f["layer"]["segments"]
     assert view["file"].startswith("{") and json.loads(view["file"])["scenario_id"] == view["scenario_id"]
+    plain = api.scenario_generate({"seed": 7, "params": {"metadata": "no"}})
+    assert plain["metadata"] == [] and plain["fit"]["prior"] == {"name": "uniform_region", "params": {}}
+
+
+def test_geodata_preview_reads_and_refuses(tmp_path):
+    import geodata_fixtures as F
+    out = api.geodata_preview({"path": str(F.write_geojson(tmp_path / "lm.geojson", "landmarks")), "meta": F.META})
+    assert out["layer"]["feature_count"] == 3 and len(out["points"]) == 3 and "features" not in out["layer"]
+    ras = api.geodata_preview({"path": str(F.write_geotiff(tmp_path / "d.tif")), "meta": F.META})
+    assert ras["layer"]["kind"] == "raster" and len(ras["segments"]) == 4
+    with pytest.raises(api.ApiError) as exc:
+        api.geodata_preview({"path": str(tmp_path / "lm.geojson"), "meta": {}})
+    assert exc.value.code == "metadata_missing"
 
 
 def test_api_refuses_bad_values_with_codes():
@@ -184,7 +203,7 @@ def test_calibration_job_can_be_cancelled():
 
 def test_about_reports_tools_with_their_launchers():
     a = api.about()
-    assert a["phase"] == 3 and a["libraries"]["pyproj"] and a["libraries"]["proj"]
+    assert a["phase"] >= 3 and a["libraries"]["pyproj"] and a["libraries"]["proj"]
     assert {t["name"] for t in a["tools"]} == {"exiftool", "ffprobe", "mediainfo"}
     for t in a["tools"]:
         assert set(t) >= {"found", "version", "path", "sha256", "launcher"}
@@ -202,12 +221,18 @@ def _used_keys() -> set[str]:
     keys |= set(re.findall(r'data-i18n(?:-title|-aria)?="([a-z_0-9.]+)"', (WEB / "index.html").read_text(encoding="utf-8")))
     keys = {k for k in keys if not k.endswith(".") and not k.endswith("_")}
     keys |= {f"{p}.{page}" for p in ("title", "intro") for page in PAGES}
-    keys |= {f"guide.{g}" for g in ("map", "map_relative", "coverage", "errors")}
+    keys |= {f"guide.{g}" for g in ("map", "map_relative", "coverage", "errors", "diagnostics")}
+    keys |= {f"flag.{f}" for f in ("conflict", "gross_bearing", "suspected_forgery")} | {"ref.kind_vector", "ref.kind_raster"}
     keys |= {f"chart.range_{k}" for k in ("x0", "x1", "y0", "y1")}
     keys |= {f"launcher.{k}" for k in ("chocolatey_shim", "scoop_shim")} | {f"frame.{k}" for k in m1_geometry.ANGLE_FRAMES}
     keys |= {f"outcome.{k}" for k in ("pass", "warn", "fail")} | {"level.error", "level.warning"}
-    src = Path(m1_geometry.__file__).read_text(encoding="utf-8")
-    keys |= {f"issue.{c}" for c in re.findall(r'Issue\("(?:error|warning)", "([a-z_]+)"', src)}
+    from geoworkosint.modules import m0_metadata
+    for mod in (m1_geometry, m0_metadata):
+        src = Path(mod.__file__).read_text(encoding="utf-8")
+        keys |= {f"issue.{c}" for c in re.findall(r'Issue\("(?:error|warning)", "([a-z_]+)"', src)}
+    from geoworkosint.geodata import layers as gl, priors as gp
+    for mod in (gl, gp):
+        keys |= {f"error.{c}" for c in re.findall(r'LayerError\("([a-z_]+)"', Path(mod.__file__).read_text(encoding="utf-8"))}
     for py in ("api.py", "server.py"):
         keys |= {f"error.{c}" for c in re.findall(r'ApiError\("([a-z_]+)"', (Path(api.__file__).parent / py).read_text(encoding="utf-8"))}
     return keys

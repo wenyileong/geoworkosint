@@ -15,8 +15,9 @@ The full design is in [`docs/build-plan.md`](docs/build-plan.md). Development an
 | 1+ | File management: inventory, moving and copying cases and objects safely | Complete (0.3.0) |
 | 2 | Acquisition and metadata extraction | Complete (0.4.0) |
 | 3 | Simulator, geometry core (M1) and the local interface | Complete (0.5.0) |
-| 4 | Inference engine | Next |
-| 5 to 10 | media, acoustic, Doppler, reporting, hardening, external validation | Planned |
+| 4 | Inference engine, M0 metadata module and reference geodata | Complete (0.6.0) |
+| 5 | Media workbench, solar and terrain; online reference data and offline basemap | Next |
+| 6 to 10 | acoustic, Doppler, reporting, hardening, external validation | Planned |
 
 ## Repository layout
 
@@ -33,7 +34,7 @@ tests/                       test suite (each test declares the requirement test
 Python 3.11 or later.
 
 ```
-python -m pip install -e ".[test,geo]"
+python -m pip install -e ".[test,geo,geodata]"
 python -m pytest
 python -m geoworkosint.compliance .
 ```
@@ -116,6 +117,31 @@ print(field_summary(fit["field"]), fit["field"].digest())
 
 Calibration (`run_calibration`, or `python scripts/calibrate_m1.py`) checks that the 50 and 95 per cent regions contain the truth as often as they claim. The recorded evidence is in [`docs/validation/m1_calibration.json`](docs/validation/m1_calibration.json); the method card is [`compliance/method_cards/m1-geometry.md`](compliance/method_cards/m1-geometry.md).
 
+## Inference and reference geodata (Phase 4)
+
+`geoworkosint.infer` fuses module likelihoods with named priors on an adaptive grid (cells split where the posterior lies), reports 50 and 95 per cent highest-density regions, runs diagnostics (leave one out, conflicts, the chance that a GPS tag was forged given the other evidence, bearings that do not fit, sensitivity to stated uncertainties and to the tamper probability) and records a run in a case as one ledger event. `geoworkosint.modules.MetadataModule` (M0) lets a GPS tag count only as far as its stated chance of forgery allows.
+
+`geoworkosint.geodata` imports map files (GeoJSON, GeoPackage, FlatGeobuf, zipped Shapefile, GeoTIFF) through an isolated worker, with source, licence, retrieval date and positional accuracy required and ledgered, and turns them into priors (mask, distance, raster) or landmarks for M1. Priors never exclude a place outright.
+
+```python
+from geoworkosint.geodata import import_layer, load_layer, MaskPrior
+from geoworkosint.infer import UniformPrior
+from geoworkosint.infer.diagnostics import run_all
+from geoworkosint.infer.record import record_model_run, trace_model_run
+from geoworkosint.sim import generate, save_scenario
+from geoworkosint.sim.calibration import infer_scenario
+
+layer = import_layer(case, "land.gpkg", {"title": "Land", "source": "...", "licence": "ODbL-1.0",
+                                         "retrieved_on": "2026-12-01", "positional_accuracy_m": "5"})
+scenario = generate("combined", seed=4)
+source = case.ingest(save_scenario(scenario, folder))["outputs"][0]["sha256"]
+post = infer_scenario(scenario, priors=[UniformPrior(),
+                      MaskPrior(load_layer(case, layer["layer_sha256"]), layer["layer_sha256"], leak="0.01")])
+run = record_model_run(case, post, parents=[source], diagnostics=run_all(post))
+```
+
+`trace_model_run` follows a stored run back to each layer's original file, licence and source. Evidence: [`docs/validation/infer_calibration.json`](docs/validation/infer_calibration.json); method cards for [M0](compliance/method_cards/m0-metadata.md), the [inference engine](compliance/method_cards/inference-engine.md) and [reference geodata](compliance/method_cards/reference-geodata.md).
+
 ## The interface
 
 ```
@@ -128,9 +154,10 @@ The interface opens in your browser and runs entirely on your computer: the serv
 | Page | What it does |
 |---|---|
 | Overview | Version, phase, modules, libraries, and the extractors found, with the program behind any launcher |
-| Scenario workbench | Generate or open a scenario, see the likelihood, the 50 and 95 per cent regions and the bearings on a map, reveal the truth, download the scenario file |
-| Calibration | Run many scenarios in the background (with progress and cancel) and compare stated with observed coverage |
+| Scenario workbench | Generate or open a scenario (bearings, optionally a GPS tag that may be forged, optionally an invented map prior), see the posterior on the adaptive grid with its 50 and 95 per cent outlines, the warnings and diagnostics, reveal the truth, download the scenario file |
+| Calibration | Run many combined scenarios in the background (with progress and cancel) and compare stated with observed coverage |
 | Geodesy | Distance and azimuths between two points; the point reached along an azimuth |
+| Reference data | Read a map file in the isolated worker and see what an import would record, and where the layer lies |
 | Case check | Verify a case folder and list its objects, read-only |
 | Methods | The method cards |
 

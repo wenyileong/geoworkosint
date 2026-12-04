@@ -135,3 +135,51 @@ def field_summary(field_: LogLikelihoodField) -> dict:
     return {"map_cell": {"lat_deg": decimal_str(float(lat[row, col]), 7), "lon_deg": decimal_str(float(lon[row, col]), 7)},
             "region_area_m2": {f"{lv:g}": decimal_str(float(credible_mask(post, lv).sum()) * field_.grid.cell_area_m2, 0)
                                for lv in LEVELS}}
+
+
+# --------------------------------------------------------------------------- combined (Phase 4)
+def combined_constraints(sc: Scenario):
+    """The constraints of a combined scenario: M1 on the bearings and positions, M0 on the metadata."""
+    from ..infer import Constraint
+    from ..modules import MetadataModule
+    geo_obs = [o for o in sc.observations if o["kind"] in ("position", "bearing")]
+    meta_obs = [o for o in sc.observations if o["kind"] == "promoted_metadata"]
+    out = [Constraint(GeometryModule(), geo_obs, sc.module_params["M1_geometry"], "M1_geometry")]
+    if meta_obs:
+        out.append(Constraint(MetadataModule(), meta_obs, sc.module_params["M0_metadata"], "M0_metadata"))
+    return out
+
+
+def infer_scenario(sc: Scenario, priors=None, **kw):
+    from ..infer import infer
+    reg = sc.truth["region"]
+    centre = GeoPoint(float(reg["lat_deg"]), float(reg["lon_deg"]))
+    return infer(centre, float(reg["half_width_m"]), combined_constraints(sc), priors, **kw)
+
+
+def run_combined_calibration(params: dict, seeds, levels=LEVELS, progress=None, cancelled=None) -> CalibrationResult:
+    """Calibration of M0 and M1 together on the adaptive grid (the Phase 4 exit gate)."""
+    from ..geo import inverse
+    from ..infer.regions import credible_region, map_point, truth_level as tl
+    seeds = list(seeds)
+    res = CalibrationResult(len(seeds), {lv: 0 for lv in levels})
+    for k, seed in enumerate(seeds):
+        if cancelled is not None and cancelled():
+            raise InterruptedError("calibration cancelled")
+        sc = generate("combined", seed, params)
+        post = infer_scenario(sc)
+        truth = GeoPoint.from_record(sc.truth["unknown"])
+        cell = post.cells.locate_point(truth)
+        res.digests.append(post.digest())
+        res.errors_m.append(inverse(map_point(post), truth).distance_m)
+        if cell < 0:
+            res.outside_grid += 1
+            res.truth_levels.append(1.0)
+        else:
+            res.truth_levels.append(tl(post, cell))
+            for lv in levels:
+                if credible_region(post, lv)[cell]:
+                    res.contained[lv] += 1
+        if progress is not None:
+            progress(k + 1, len(seeds))
+    return res

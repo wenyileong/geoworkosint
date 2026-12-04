@@ -42,6 +42,8 @@ class GeoPoint:
             v = getattr(self, name)
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
                 raise FrameError(f"{name} must be a finite number, not {v!r}")
+        for name in ("lat_deg", "lon_deg", "h_m"):  # numpy scalars become plain floats (their repr differs)
+            object.__setattr__(self, name, float(getattr(self, name)))
         if not -90.0 <= self.lat_deg <= 90.0:
             raise FrameError(f"latitude {self.lat_deg} is outside [-90, 90]")
         if not -180.0 <= self.lon_deg <= 180.0:

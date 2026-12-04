@@ -1,0 +1,211 @@
+{
+ "application_version": "0.6.0",
+ "engine_version": "1.0.0",
+ "libraries": {
+  "geographiclib": "2.1",
+  "pyproj": "3.8.0",
+  "numpy": "2.5.3"
+ },
+ "first_seed": 5000,
+ "cases": {
+  "m1_plus_m0_tamper_0.2": {
+   "params": {},
+   "runs": 300,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 134,
+     "share": 0.4467,
+     "band": [
+      0.4134,
+      0.5866
+     ]
+    },
+    "0.95": {
+     "contained": 282,
+     "share": 0.94,
+     "band": [
+      0.9123,
+      0.9877
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0638,
+   "ks_critical_1pct": 0.0941,
+   "median_error_m": 21.82,
+   "seconds": 40.9
+  },
+  "m1_plus_m0_tamper_0.5": {
+   "params": {
+    "tamper_probability": "0.5"
+   },
+   "runs": 300,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 137,
+     "share": 0.4567,
+     "band": [
+      0.4134,
+      0.5866
+     ]
+    },
+    "0.95": {
+     "contained": 283,
+     "share": 0.9433,
+     "band": [
+      0.9123,
+      0.9877
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0578,
+   "ks_critical_1pct": 0.0941,
+   "median_error_m": 23.43,
+   "seconds": 40.7
+  },
+  "m1_outliers_plus_m0": {
+   "params": {
+    "outlier_probability": "0.1",
+    "tamper_probability": "0.1"
+   },
+   "runs": 300,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 147,
+     "share": 0.49,
+     "band": [
+      0.4134,
+      0.5866
+     ]
+    },
+    "0.95": {
+     "contained": 288,
+     "share": 0.96,
+     "band": [
+      0.9123,
+      0.9877
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0494,
+   "ks_critical_1pct": 0.0941,
+   "median_error_m": 22.15,
+   "seconds": 41.4
+  },
+  "two_bearings_plus_m0": {
+   "params": {
+    "points": 2,
+    "tamper_probability": "0.3"
+   },
+   "runs": 300,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 138,
+     "share": 0.46,
+     "band": [
+      0.4134,
+      0.5866
+     ]
+    },
+    "0.95": {
+     "contained": 281,
+     "share": 0.9367,
+     "band": [
+      0.9123,
+      0.9877
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0756,
+   "ks_critical_1pct": 0.0941,
+   "median_error_m": 37.63,
+   "seconds": 18.3
+  },
+  "m1_only_adaptive": {
+   "params": {
+    "metadata": "no"
+   },
+   "runs": 300,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 143,
+     "share": 0.4767,
+     "band": [
+      0.4134,
+      0.5866
+     ]
+    },
+    "0.95": {
+     "contained": 281,
+     "share": 0.9367,
+     "band": [
+      0.9123,
+      0.9877
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0323,
+   "ks_critical_1pct": 0.0941,
+   "median_error_m": 26.2,
+   "seconds": 34.3
+  },
+  "image_axes_plus_m0": {
+   "params": {
+    "frame": "image_axes",
+    "sigma_deg": "2",
+    "points": 4
+   },
+   "runs": 100,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 50,
+     "share": 0.5,
+     "band": [
+      0.35,
+      0.65
+     ]
+    },
+    "0.95": {
+     "contained": 94,
+     "share": 0.94,
+     "band": [
+      0.8846,
+      1.0
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0421,
+   "ks_critical_1pct": 0.163,
+   "median_error_m": 37.28,
+   "seconds": 105.4
+  }
+ },
+ "forgery_detection": {
+  "0.05": {
+   "runs": 100,
+   "forged_flagged": 99,
+   "genuine_not_flagged": 100
+  },
+  "0.2": {
+   "runs": 100,
+   "forged_flagged": 99,
+   "genuine_not_flagged": 100
+  },
+  "0.5": {
+   "runs": 100,
+   "forged_flagged": 99,
+   "genuine_not_flagged": 100
+  }
+ }
+}

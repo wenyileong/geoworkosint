@@ -71,6 +71,7 @@
         "kind": {
           "enum": [
             "adaptive_geodesic",
+            "adaptive_local_enu",
             "regular_latlon"
           ]
         },

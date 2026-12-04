@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.0 (Phase 4: inference engine, M0 and reference geodata)
+
+- Build plan: new section 5.9, reference geodata (GEODATA-01 to GEODATA-05), with work packages 4.6 and 4.7 (this release) and 5.5 and 5.6 (online acquisition and an offline basemap, next phase), a test corpus, risk K12 and decision D7.
+- `geoworkosint.infer`: adaptive grid over a regional square in a local frame (cells split where 99.9 per cent of the posterior lies, with neighbours, until 400 cells hold it); fusion with explicit named priors; highest-density regions ranked by density on unequal cells; diagnostics (leave one out, conflicts, forgery probability of each GPS tag given the rest, gross bearings, sensitivity, tamper robustness); `record_model_run` writes observations, constraints, posterior, regions, diagnostics and the model-run record in one ledger event, with every reference layer used as an input; `trace_model_run` follows a run back to its layers' files, licences and sources.
+- `geoworkosint.modules.MetadataModule` (M0): a GPS tag as a mixture of genuine (normal error) and forged (uniform over the region) at a stated tamper probability, with `simulate()`.
+- `geoworkosint.sim`: combined scenarios (M1 bearings plus an optional M0 tag, which can be forced genuine or forged) and calibration of the fused posterior on the adaptive grid.
+- `geoworkosint.geodata`: import of GeoJSON, GeoPackage, FlatGeobuf, zipped Shapefile and GeoTIFF through an isolated worker with drivers fixed by extension; normalised WGS84 layers with required source, licence, retrieval date and positional accuracy; mask, distance and raster priors that leak rather than exclude; point features as M1 landmarks.
+- Interface: the scenario workbench runs on the inference engine (cells of different sizes, region outlines, GPS tag, an invented land-and-lake map prior, warning chips and a diagnostics panel with an influence chart); calibration uses combined scenarios; a new Reference data page previews a map file read-only; the chart runtime draws cells of different sizes and categorical axes.
+- Exit gate met: combined M0 and M1 regions contain the truth at their stated rates with uniform credible levels; forged GPS tags and a deliberate gross bearing are flagged and genuine inputs are not; a layer used in a run traces back to its file, licence and source. Evidence in `docs/validation/infer_calibration.json`.
+- Compliance: features INFER-01 to INFER-06, MOD-03, GEODATA-01 to GEODATA-05 and UI-05; requirements R-042 to R-048 (R-047 and R-048 planned for Phase 5); R-025 implemented; R-029 names its planned test; threats TM-20 and TM-21; licence register adds pyogrio, rasterio and shapely (the `geodata` extra); method cards for M0, the inference engine and reference geodata.
+- Findings while building Phase 4:
+  - Under numpy 2 a numpy float prints as `np.float64(3.1)`, so a position built from numpy values produced a broken PROJ pipeline string and a local frame in the wrong place, which made every likelihood look flat. Positions now convert their values to plain floats; a regression test covers it. Phase 3 code had always converted first, so its results were unaffected.
+  - Refinement with a fixed number of rounds left the region only a few cells wide; it now continues until the region is resolved (400 cells holding 99.9 per cent).
+  - The overlap between a forged tag and the bearings stayed above the conflict threshold when the stated tamper probability was high, so conflict alone missed forgeries; the posterior forgery probability of each tag catches them at every tamper probability tested.
+  - A future retrieval date was reported as "not a real date", because the layer error is a kind of value error and was caught by the date parser's handler; the two checks are now separate.
+  - The test that next-phase requirements need tests now uses a Phase 8 requirement; R-029 (Phase 5) names its planned test.
+
 ## 0.5.0 (Phase 3: simulator, geometry core and the local interface)
 
 - `geoworkosint.geo`: wrappers over GeographicLib and pyproj with stated frames (WGS84 positions, true-north azimuths, ellipsoidal distances, a local east-north-up frame through PROJ's `topocentric` operation), a square local grid, and `decimal_str` as the boundary between computed numbers and records.

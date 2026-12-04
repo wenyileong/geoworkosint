@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "geoworkosint"
-version = "0.5.0"
+version = "0.6.0"
 description = "Evidence-grade OSINT geolocation workbench with a verifiable audit trail"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -26,6 +26,11 @@ geo = [
     "pyproj>=3.6",
     "numpy>=1.26",
 ]
+geodata = [
+    "pyogrio>=0.10",
+    "rasterio>=1.4",
+    "shapely>=2.0",
+]
 test = [
     "pytest>=8",
     "hypothesis>=6",
@@ -42,7 +47,7 @@ geoworkosint-ui = "geoworkosint.ui.server:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-geoworkosint = ["py.typed", "schemas/*.json", "schemas/examples/*.json", "ui/web/*", "ui/web/locales/*.json"]
+geoworkosint = ["py.typed", "schemas/*.json", "schemas/examples/*.json", "ui/web/*", "ui/web/locales/*.json", "geodata/worker.py"]
 geoworkosint_verifier = ["py.typed"]
 
 [tool.pytest.ini_options]

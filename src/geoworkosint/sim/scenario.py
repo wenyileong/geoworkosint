@@ -20,6 +20,7 @@ from geoworkosint_verifier.canonical import canonicalize
 
 from .. import __version__
 from ..geo import GeoPoint, decimal_str, direct
+from ..modules.m0_metadata import MetadataModule
 from ..modules.m1_geometry import GeometryModule
 
 FORMAT = "geoworkosint/scenario/v1"
@@ -118,7 +119,41 @@ def geometry(seed: int, params: dict | None = None) -> Scenario:
     return Scenario("geometry", GeometryModule.version, seed, p, truth, noise, observations, module_params)
 
 
-GENERATORS: dict[str, Callable[[int, dict | None], Scenario]] = {"geometry": geometry}
+COMBINED_DEFAULTS = {**GEOMETRY_DEFAULTS, "metadata": "yes", "metadata_sigma_m": "30", "tamper_probability": "0.2",
+                     "force_tamper": "none", "region_factor": "1.5"}
+
+
+def combined(seed: int, params: dict | None = None) -> Scenario:
+    """A geometry scenario plus a GPS position from metadata (M0) for the same hidden point.
+
+    The analysis region is a square around the mean of the known points, ``region_factor`` times their
+    largest distance from it; a forged position is spread uniformly over that square, which is also the
+    area the M0 likelihood assumes. ``force_tamper`` (``none``, ``genuine`` or ``tampered``) fixes the draw,
+    to build deliberate forgeries for diagnostics.
+    """
+    p = {**COMBINED_DEFAULTS, **(params or {})}
+    if p["force_tamper"] not in ("none", "genuine", "tampered"):
+        raise ValueError("force_tamper must be none, genuine or tampered")
+    if p["metadata"] not in ("yes", "no"):
+        raise ValueError("metadata must be yes or no")
+    geo_params = {k: v for k, v in p.items() if k in GEOMETRY_DEFAULTS}
+    g = geometry(seed, geo_params)
+    from ..geo import inverse
+    pts = [GeoPoint.from_record(q) for q in g.truth["points"]]
+    centre = GeoPoint(float(np.mean([q.lat_deg for q in pts])), float(np.mean([q.lon_deg for q in pts])))
+    half = float(Decimal(p["region_factor"])) * max(inverse(centre, q).distance_m for q in pts)
+    region = {**{k: v for k, v in centre.to_record().items() if k != "h_m"}, "half_width_m": _d(half, 3)}
+    truth = {**g.truth, "region": region}
+    noise = {"sigma_m": p["metadata_sigma_m"], "tamper_probability": p["tamper_probability"]}
+    if p["force_tamper"] != "none":
+        noise["force"] = p["force_tamper"]
+    meta = MetadataModule().simulate(truth, noise, _rng("combined", seed)) if p["metadata"] == "yes" else []
+    module_params = {"M1_geometry": g.module_params,
+                     "M0_metadata": {"tamper_region_area_m2": _d((2 * half) ** 2, 0)}}
+    return Scenario("combined", MetadataModule.version, seed, p, truth, {**g.noise, **noise}, g.observations + meta, module_params)
+
+
+GENERATORS: dict[str, Callable[[int, dict | None], Scenario]] = {"geometry": geometry, "combined": combined}
 
 
 def generate(generator: str, seed: int, params: dict | None = None) -> Scenario:

@@ -30,7 +30,7 @@ jobs:
         run: choco install -y --no-progress exiftool ffmpeg mediainfo-cli
       - name: Install
         run: |
-          python -m pip install -e ".[test,anchor,extract,geo]"
+          python -m pip install -e ".[test,anchor,extract,geo,geodata]"
           python -m pip install yt-dlp gallery-dl
       - name: Tools found
         shell: bash

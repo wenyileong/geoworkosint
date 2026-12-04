@@ -99,6 +99,7 @@
       for (const L of spec.layers) {
         if (L.bounds === false) continue;
         if (L.type === "image") { add(L.x0, L.y0); add(L.x1, L.y1); }
+        else if (L.type === "cells") L.x.forEach((x, i) => { const h = L.size[i] / 2; add(x - h, L.y[i] - h); add(x + h, L.y[i] + h); });
         else if (L.type === "points") L.data.forEach((p) => add(p.x, p.y));
         else if (L.type === "lines") L.segments.forEach((s) => { add(s[0], s[1]); add(s[2], s[3]); });
         else if (L.type === "series") L.xs.forEach((x, i) => add(x, L.ys[i]));
@@ -157,10 +158,11 @@
       const ink = cssVar("--text", "#1c1f2a"), muted = cssVar("--muted", "#6b7280"), line = cssVar("--line", "#e7e8ec"), surface = cssVar("--surface", "#fff");
       g.fillStyle = surface; g.fillRect(0, 0, r.W, r.H);
       const v = state.view, locale = spec.locale || "en-GB";
-      const xt = ticks(v.x0, v.x1, Math.max(3, r.w / 90), false), yt = ticks(v.y0, v.y1, Math.max(3, r.h / 60), state.logY);
+      const xt = spec.xTicks ? spec.xTicks.map((k) => k.x).filter((x) => x >= v.x0 && x <= v.x1) : ticks(v.x0, v.x1, Math.max(3, r.w / 90), false), yt = ticks(v.y0, v.y1, Math.max(3, r.h / 60), state.logY);
       g.strokeStyle = line; g.lineWidth = 1; g.font = "12px " + cssVar("--font", "sans-serif"); g.fillStyle = muted;
       g.textAlign = "center"; g.textBaseline = "top";
-      xt.forEach((x) => { const X = Math.round(px(x, r)) + 0.5; g.beginPath(); g.moveTo(X, r.t); g.lineTo(X, r.t + r.h); g.stroke(); g.fillText(fmtTick(x, v.x1 - v.x0, locale, false), X, r.t + r.h + 6); });
+      const xlab = (x) => { const c = spec.xTicks && spec.xTicks.find((k) => k.x === x); return c ? c.label : fmtTick(x, v.x1 - v.x0, locale, false); };
+      xt.forEach((x) => { const X = Math.round(px(x, r)) + 0.5; g.beginPath(); g.moveTo(X, r.t); g.lineTo(X, r.t + r.h); g.stroke(); g.fillText(xlab(x), X, r.t + r.h + 6); });
       g.textAlign = "right"; g.textBaseline = "middle";
       yt.forEach((y) => { const Y = Math.round(r.t + r.h - (y - v.y0) / (v.y1 - v.y0) * r.h) + 0.5; g.beginPath(); g.moveTo(r.l, Y); g.lineTo(r.l + r.w, Y); g.stroke(); g.fillText(fmtTick(y, v.y1 - v.y0, locale, state.logY), r.l - 8, Y); });
       g.textAlign = "center"; g.textBaseline = "bottom"; g.fillStyle = ink;
@@ -173,6 +175,16 @@
           g.imageSmoothingEnabled = false;
           const X0 = px(L.x0, r), X1 = px(L.x1, r), Y1 = py(L.y1, r), Y0 = py(L.y0, r);
           g.drawImage(imageCanvas(L), X0, Y1, X1 - X0, Y0 - Y1);
+        } else if (L.type === "cells") {
+          const a = L.alpha === undefined ? 0.85 : L.alpha;
+          for (let k = 0; k < L.x.length; k++) {
+            const v = L.value[k]; if (v < (L.floor === undefined ? 0.002 : L.floor)) continue;
+            const h = L.size[k] / 2, X0 = px(L.x[k] - h, r), X1 = px(L.x[k] + h, r), Y0 = py(L.y[k] - h, r), Y1 = py(L.y[k] + h, r);
+            if (X1 < r.l || X0 > r.l + r.w || Y0 < r.t || Y1 > r.t + r.h) continue;
+            const c = rampColour(Math.pow(v, 0.5));
+            g.fillStyle = "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + (Math.min(1, 0.1 + 0.9 * Math.pow(v, 0.45)) * a).toFixed(3) + ")";
+            g.fillRect(X0, Y1, Math.max(1, X1 - X0 + 0.5), Math.max(1, Y0 - Y1 + 0.5));
+          }
         } else if (L.type === "lines") {
           g.strokeStyle = L.color || ink; g.lineWidth = L.width || 1.5; g.setLineDash(L.dash || []);
           g.beginPath(); L.segments.forEach((s) => { g.moveTo(px(s[0], r), py(s[1], r)); g.lineTo(px(s[2], r), py(s[3], r)); }); g.stroke(); g.setLineDash([]);
@@ -285,6 +297,13 @@
         const x = unx(X, r), yv = uny(Y, r), y = state.logY ? Math.pow(10, yv) : yv;
         text = (spec.xShort || "x") + " " + nf(x) + "  ·  " + (spec.yShort || "y") + " " + nf(y);
         for (const L of spec.layers) {
+          if (L.type === "cells" && !state.hidden.has(L.group || L.label) && L.valueLabel) {
+            for (let k = 0; k < L.x.length; k++) {
+              const h = L.size[k] / 2;
+              if (Math.abs(x - L.x[k]) <= h && Math.abs(y - L.y[k]) <= h) { text += "\n" + L.valueLabel + " " + new Intl.NumberFormat(locale, { maximumSignificantDigits: 3 }).format(L.value[k]) + "  ·  " + nf(L.size[k]) + " m"; break; }
+            }
+            continue;
+          }
           if (L.type !== "image" || state.hidden.has(L.group || L.label) || !L.valueLabel) continue;
           const k = Math.floor((x - L.x0) / (L.x1 - L.x0) * L.cols), rr = Math.floor((y - L.y0) / (L.y1 - L.y0) * L.rows);
           if (k >= 0 && k < L.cols && rr >= 0 && rr < L.rows) text += "\n" + L.valueLabel + " " + new Intl.NumberFormat(locale, { maximumSignificantDigits: 3 }).format(L.values[rr * L.cols + k]);
@@ -311,7 +330,7 @@
         mode.value = state.mode; mode.addEventListener("change", () => { state.mode = mode.value; });
         kids.push(mode);
       }
-      const positive = !spec.equal && spec.allowLog !== false && spec.layers.every((L) => L.type === "image" ||
+      const positive = !spec.equal && spec.allowLog !== false && spec.layers.every((L) => L.type === "image" || L.type === "cells" ||
         (L.type === "series" ? L.ys.every((y) => y > 0) : L.type === "bars" ? L.data.every((b) => b.y > 0) : L.type === "points" ? L.data.every((p) => p.y > 0) : L.segments.every((s) => s[1] > 0 && s[3] > 0)));
       if (positive) {
         const cb = el("input", { type: "checkbox" });
@@ -342,7 +361,7 @@
     function buildLegend() {
       const items = (spec.layers || []).filter((L) => L.label && L.legend !== false);
       legend.replaceChildren(...items.map((L) => {
-        const sw = el("span", { class: "gw-swatch gw-" + (L.type === "points" ? (L.shape || "circle") : L.palette === "regions" ? "regions" : L.type) });
+        const sw = el("span", { class: "gw-swatch gw-" + (L.type === "points" ? (L.shape || "circle") : L.palette === "regions" ? "regions" : L.type === "cells" ? "image" : L.dash ? "dashed" : L.type) });
         sw.style.setProperty("--c", L.color || (L.type === "image" ? (L.palette === "regions" ? cssVar("--accent", "#4f46e5") : RAMP[5]) : cssVar("--text", "#111")));
         const key = L.group || L.label;
         const b = el("button", { type: "button", class: "gw-legend-item" + (state.hidden.has(key) ? " off" : ""), "aria-pressed": String(!state.hidden.has(key)), title: t("chart.legend_toggle") }, [sw, document.createTextNode(L.label)]);
@@ -361,7 +380,7 @@
       const ink = cssVar("--text", "#1c1f2a"), muted = cssVar("--muted", "#6b7280"), line = cssVar("--line", "#e7e8ec"), surface = cssVar("--surface", "#fff");
       const out = [`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${r.W}" height="${r.H}" viewBox="0 0 ${r.W} ${r.H}" font-family="Segoe UI, Noto Sans, sans-serif" font-size="12">`,
         `<rect width="${r.W}" height="${r.H}" fill="${surface}"/>`, `<defs><clipPath id="plot"><rect x="${r.l}" y="${r.t}" width="${r.w}" height="${r.h}"/></clipPath></defs>`];
-      ticks(v.x0, v.x1, Math.max(3, r.w / 90), false).forEach((x) => { const X = px(x, r).toFixed(1); out.push(`<line x1="${X}" y1="${r.t}" x2="${X}" y2="${r.t + r.h}" stroke="${line}"/><text x="${X}" y="${r.t + r.h + 18}" text-anchor="middle" fill="${muted}">${xmlEsc(fmtTick(x, v.x1 - v.x0, locale, false))}</text>`); });
+      (spec.xTicks ? spec.xTicks.map((k) => k.x).filter((x) => x >= v.x0 && x <= v.x1) : ticks(v.x0, v.x1, Math.max(3, r.w / 90), false)).forEach((x) => { const X = px(x, r).toFixed(1), c = spec.xTicks && spec.xTicks.find((k) => k.x === x); out.push(`<line x1="${X}" y1="${r.t}" x2="${X}" y2="${r.t + r.h}" stroke="${line}"/><text x="${X}" y="${r.t + r.h + 18}" text-anchor="middle" fill="${muted}">${xmlEsc(c ? c.label : fmtTick(x, v.x1 - v.x0, locale, false))}</text>`); });
       ticks(v.y0, v.y1, Math.max(3, r.h / 60), state.logY).forEach((y) => { const Y = (r.t + r.h - (y - v.y0) / (v.y1 - v.y0) * r.h).toFixed(1); out.push(`<line x1="${r.l}" y1="${Y}" x2="${r.l + r.w}" y2="${Y}" stroke="${line}"/><text x="${r.l - 8}" y="${Y}" text-anchor="end" dominant-baseline="middle" fill="${muted}">${xmlEsc(fmtTick(y, v.y1 - v.y0, locale, state.logY))}</text>`); });
       out.push('<g clip-path="url(#plot)">');
       for (const L of spec.layers) {
@@ -369,6 +388,14 @@
         if (L.type === "image") {
           const X0 = px(L.x0, r), X1 = px(L.x1, r), Y1 = py(L.y1, r), Y0 = py(L.y0, r);
           out.push(`<image x="${X0.toFixed(1)}" y="${Y1.toFixed(1)}" width="${(X1 - X0).toFixed(1)}" height="${(Y0 - Y1).toFixed(1)}" preserveAspectRatio="none" style="image-rendering:pixelated" href="${imageCanvas(L).toDataURL("image/png")}"/>`);
+        } else if (L.type === "cells") {
+          const a = L.alpha === undefined ? 0.85 : L.alpha;
+          for (let k = 0; k < L.x.length; k++) {
+            const v = L.value[k]; if (v < (L.floor === undefined ? 0.002 : L.floor)) continue;
+            const h = L.size[k] / 2, X0 = px(L.x[k] - h, r), X1 = px(L.x[k] + h, r), Y0 = py(L.y[k] - h, r), Y1 = py(L.y[k] + h, r);
+            const c = rampColour(Math.pow(v, 0.5));
+            out.push(`<rect x="${X0.toFixed(1)}" y="${Y1.toFixed(1)}" width="${Math.max(0.5, X1 - X0).toFixed(1)}" height="${Math.max(0.5, Y0 - Y1).toFixed(1)}" fill="rgb(${c.join(",")})" fill-opacity="${(Math.min(1, 0.1 + 0.9 * Math.pow(v, 0.45)) * a).toFixed(3)}"/>`);
+          }
         } else if (L.type === "lines") {
           const d = L.segments.map((s) => `M${px(s[0], r).toFixed(1)} ${py(s[1], r).toFixed(1)}L${px(s[2], r).toFixed(1)} ${py(s[3], r).toFixed(1)}`).join("");
           out.push(`<path d="${d}" stroke="${L.color || ink}" stroke-width="${L.width || 1.5}" fill="none"${L.dash ? ` stroke-dasharray="${L.dash.join(" ")}"` : ""}/>`);

@@ -28,8 +28,8 @@ EXTRACT-01,extraction,2,Implemented,Sandboxed extractor workers with before-and-
 EXTRACT-02,extraction,2,Implemented,Raw extractor output stored as derivative objects
 EXTRACT-03,extraction,2,Implemented,Normaliser producing metadata assertions with reliability classes
 EXTRACT-04,extraction,2,Implemented,Cross-extractor consistency and anomaly flags
-INFER-01,inference,4,Planned,Credible regions and diagnostics for every model run
-INFER-06,inference,4,Planned,Deterministic seeded model runs with hashed posteriors
+INFER-01,inference,4,Implemented,Adaptive grid over a regional square in a local frame refined where the posterior lies
+INFER-06,inference,4,Implemented,Deterministic model runs recorded in one ledger event with hashed posterior regions and diagnostics
 REVIEW-01,review,8,Planned,Four-eyes review workflow recorded as ledger events
 REPORT-01,reporting,8,Planned,Report generator with reproducibility appendix
 EXPORT-01,export,8,Planned,Export bundles containing evidence ledger extract keys anchors and verifier
@@ -60,3 +60,14 @@ UI-01,interface,3,Implemented,Local browser interface on the loopback address wi
 UI-02,interface,3,Implemented,Interface text in British English and Simplified Chinese with plain and technical reading modes
 UI-03,interface,3,Implemented,Interactive charts: zoom pan box zoom typed ranges log scale layer toggles resizing and PNG SVG CSV export
 UI-04,interface,3,Implemented,Read-only case check showing verifier findings and the object schedule
+INFER-02,inference,4,Implemented,Fusion of module likelihoods with explicit named and logged priors in log space
+INFER-03,inference,4,Implemented,Calibration harness for fused constraints on the adaptive grid
+INFER-04,inference,4,Implemented,Highest-density credible regions on cells of unequal size with the most likely cell as a summary only
+INFER-05,inference,4,Implemented,Diagnostics: leave one out conflict detection forgery probability gross bearings sensitivity and tamper robustness
+MOD-03,analysis,4,Implemented,M0 metadata module: genuine or forged mixture likelihood with stated tamper probability and simulate()
+GEODATA-01,geodata,4,Implemented,Offline import of vector and raster reference layers through an isolated worker with required source licence date and accuracy
+GEODATA-02,geodata,4,Implemented,Mask distance and raster priors from reference layers with leak or floor rather than exclusion
+GEODATA-03,geodata,4,Implemented,Point features of reference layers as landmark observations at the stated accuracy
+GEODATA-04,geodata,5,Planned,Ledgered online acquisition of reference geodata
+GEODATA-05,geodata,5,Planned,Map view with an offline basemap (MapLibre with PMTiles or MBTiles)
+UI-05,interface,4,Implemented,Scenario workbench on the inference engine with priors diagnostics and a read-only reference layer preview

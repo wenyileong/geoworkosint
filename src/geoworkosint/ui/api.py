@@ -22,9 +22,10 @@ import numpy as np
 from .. import CURRENT_PHASE, __version__
 from ..geo import GeoPoint, LocalFrame, decimal_str, direct, inverse
 from ..geo.frames import FrameError
-from ..modules import GeometryModule, InputError
-from ..sim import credible_mask, fit_scenario, generate, run_calibration
-from ..sim.calibration import LEVELS, truth_level
+from ..modules import GeometryModule, InputError, MetadataModule
+from ..infer.fusion import ENGINE_VERSION
+from ..sim import generate
+from ..sim.calibration import run_combined_calibration
 from ..sim.scenario import GEOMETRY_DEFAULTS, Scenario, load_scenario
 from . import i18n
 
@@ -78,7 +79,8 @@ def about() -> dict:
         "libraries": {"geographiclib": _version("geographiclib"), "pyproj": _version("pyproj"),
                       "proj": pyproj.proj_version_str, "numpy": _version("numpy"), "cryptography": _version("cryptography")},
         "tools": found,
-        "modules": [{"name": M1.name, "version": M1.version, "method_card": M1.method_card}],
+        "modules": [{"name": m.name, "version": m.version, "method_card": m.method_card} for m in (MetadataModule(), M1)],
+        "engine": ENGINE_VERSION,
     }
 
 
@@ -102,7 +104,9 @@ def geodesic_direct(body: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- scenarios
-SCENARIO_FIELDS = {"mode": ("resection", "intersection"), "frame": ("true_north", "image_axes")}
+SCENARIO_FIELDS = {"mode": ("resection", "intersection"), "frame": ("true_north", "image_axes"),
+                   "metadata": ("yes", "no"), "force_tamper": ("none", "genuine", "tampered")}
+PRIOR_OPTIONS = ("uniform", "demo_land")
 
 
 def _scenario_params(body: dict) -> tuple[int, dict]:
@@ -117,7 +121,8 @@ def _scenario_params(body: dict) -> tuple[int, dict]:
                 raise ApiError("out_of_range", f"{k} must be one of {allowed}", field=k)
             p[k] = raw[k]
     limits = {"points": (2, 30), "min_distance_m": (10, 100_000), "max_distance_m": (10, 100_000),
-              "sigma_deg": (0.01, 30), "outlier_probability": (0, 0.5), "point_sigma_m": (0, 1000)}
+              "sigma_deg": (0.01, 30), "outlier_probability": (0, 0.5), "point_sigma_m": (0, 1000),
+              "metadata_sigma_m": (1, 10_000), "tamper_probability": (0.001, 0.999)}
     for k, (lo, hi) in limits.items():
         if k in raw:
             x = _num(raw[k], k, lo, hi)
@@ -135,72 +140,135 @@ def _round_list(a: np.ndarray, places: int) -> list:
     return np.round(np.asarray(a, dtype=float), places).ravel().tolist()
 
 
-def _image_layer(grid, values: np.ndarray, frame: LocalFrame) -> dict:
-    """A grid's values for drawing, in metres east and north of ``frame``'s origin."""
-    lat, lon = grid.latlon()
-    e, n, _ = frame.to_enu(lat, lon)
-    half = grid.step_m / 2
-    return {"x0": float(e.min()) - half, "x1": float(e.max()) + half, "y0": float(n.min()) - half,
-            "y1": float(n.max()) + half, "cols": grid.shape[1], "rows": grid.shape[0], "values": _round_list(values, 5)}
+def _segments(geom) -> list[list[float]]:
+    """Boundary segments of a shapely geometry in local metres, rounded for drawing."""
+    import shapely
+    segs = []
+    for line in shapely.get_parts(shapely.boundary(geom)) if geom.geom_type in ("Polygon", "MultiPolygon") else shapely.get_parts(geom):
+        xy = np.asarray(line.coords)
+        for (x0, y0), (x1, y1) in zip(xy[:-1], xy[1:]):
+            segs.append([round(float(x0), 2), round(float(y0), 2), round(float(x1), 2), round(float(y1), 2)])
+    return segs
 
 
-def scenario_view(sc: Scenario, *, fit: bool = True) -> dict:
-    """A scenario for the interface: observations, issues, and the fitted likelihood in a local frame.
+def _region_outline(post, mask) -> list[list[float]]:
+    import shapely
+    e, n = post.cells.enu()
+    h = post.cells.size_m / 2
+    boxes = shapely.box(e[mask] - h[mask], n[mask] - h[mask], e[mask] + h[mask], n[mask] + h[mask])
+    return _segments(shapely.union_all(boxes, grid_size=0.01))
 
-    Coordinates for drawing are metres east and north of the mean of the known points; positions are
+
+def _layer_segments(layer: dict, frame: LocalFrame) -> list[list[float]]:
+    import shapely
+    from ..geodata.priors import layer_geometries
+    segs = []
+    for g in layer_geometries(layer):
+        def proj(xy):
+            e, n, _ = frame.to_enu(xy[:, 1], xy[:, 0], 0.0)
+            return np.column_stack([e, n])
+        segs += _segments(shapely.transform(g, proj))
+    return segs
+
+
+def _priors_for(option: str, sc: Scenario):
+    """The interface's prior choices: none, or the invented land-and-lake layer around the region."""
+    from ..infer import UniformPrior
+    if option == "uniform":
+        return [UniformPrior()], None
+    if option != "demo_land":
+        raise ApiError("out_of_range", "unknown prior", field="prior")
+    from ..geodata.demo import land_with_lake
+    from ..geodata.priors import MaskPrior
+    from geoworkosint_verifier.canonical import canonicalize
+    import hashlib
+    reg = sc.truth["region"]
+    half = float(reg["half_width_m"])
+    layer = land_with_lake(GeoPoint(float(reg["lat_deg"]), float(reg["lon_deg"])), half * 0.8, (half * 0.25, -half * 0.15), half * 0.2)
+    sha = hashlib.sha256(canonicalize(layer)).hexdigest()
+    return [UniformPrior(), MaskPrior(layer, sha, leak="0.01")], layer
+
+
+def scenario_view(sc: Scenario, prior: str = "uniform") -> dict:
+    """A scenario for the interface: observations, issues, the adaptive posterior and its diagnostics.
+
+    Drawing coordinates are metres east and north of the centre of the analysis region; positions are
     also given as WGS84 decimals. The truth is included (the interface hides it until asked).
     """
+    from ..infer.diagnostics import run_all
+    from ..infer.regions import credible_region, map_point, summarise, truth_level
+    from ..modules import MetadataModule
+    from ..sim.calibration import combined_constraints, infer_scenario
     obs = sc.observations
-    issues = [i.as_dict() for i in M1.validate_inputs(obs, sc.module_params)]
-    pts = [o for o in obs if o["kind"] == "position"]
-    gp = [GeoPoint.from_record(o["value"]) for o in pts]
-    origin = GeoPoint(float(np.mean([p.lat_deg for p in gp])), float(np.mean([p.lon_deg for p in gp])))
+    geo_params = sc.module_params.get("M1_geometry", sc.module_params)
+    issues = [i.as_dict() | {"module": "M1_geometry"} for i in M1.validate_inputs([o for o in obs if o["kind"] != "promoted_metadata"], geo_params)]
+    meta_obs = [o for o in obs if o["kind"] == "promoted_metadata"]
+    if meta_obs:
+        issues += [i.as_dict() | {"module": "M0_metadata"} for i in MetadataModule().validate_inputs(meta_obs, sc.module_params["M0_metadata"])]
+    reg = sc.truth["region"]
+    origin = GeoPoint(float(reg["lat_deg"]), float(reg["lon_deg"]))
     frame = LocalFrame(origin)
-    points = []
-    for o, g in zip(pts, gp):
+
+    def en(rec):
+        g = GeoPoint.from_record(rec)
         e, n, _ = frame.to_enu(g.lat_deg, g.lon_deg)
-        points.append({"id": o["value"]["point_id"], "x": float(e), "y": float(n), "lat_deg": o["value"]["lat_deg"],
-                       "lon_deg": o["value"]["lon_deg"], "sigma_m": o["uncertainty"].get("sigma")})
-    bearings = [{"id": o["value"]["point_id"], "azimuth_deg": o["value"]["azimuth_deg"],
-                 "sigma_deg": o["uncertainty"].get("sigma"), "frame": o["reference_frame"]["angle"]}
-                for o in obs if o["kind"] == "bearing"]
-    truth = GeoPoint.from_record(sc.truth["unknown"])
-    te, tn, _ = frame.to_enu(truth.lat_deg, truth.lon_deg)
+        return float(e), float(n)
+
+    points = []
+    for o in obs:
+        if o["kind"] == "position":
+            x, y = en(o["value"])
+            points.append({"id": o["value"]["point_id"], "x": x, "y": y, "lat_deg": o["value"]["lat_deg"],
+                           "lon_deg": o["value"]["lon_deg"], "sigma_m": o["uncertainty"].get("sigma")})
+    bearings = [{"id": o["value"]["point_id"], "azimuth_deg": o["value"]["azimuth_deg"], "sigma_deg": o["uncertainty"].get("sigma"),
+                 "frame": o["reference_frame"]["angle"]} for o in obs if o["kind"] == "bearing"]
+    metadata = []
+    for o in meta_obs:
+        x, y = en(o["value"])
+        metadata.append({"x": x, "y": y, "lat_deg": o["value"]["lat_deg"], "lon_deg": o["value"]["lon_deg"],
+                         "sigma_m": o["uncertainty"]["sigma"], "tamper_probability": o["tamper_probability"]})
+    tx, ty = en(sc.truth["unknown"])
     out: dict[str, Any] = {
         "scenario_id": sc.scenario_id, "seed": sc.seed, "params": sc.params, "module_params": sc.module_params,
-        "origin": origin.to_record(), "points": points, "bearings": bearings, "issues": issues,
-        "observations": obs, "file": sc.to_bytes().decode("utf-8"),
-        "truth": {"x": float(te), "y": float(tn), **sc.truth["unknown"],
-                  "heading_deg": sc.truth.get("heading_deg")},
+        "origin": origin.to_record(), "half_width_m": reg["half_width_m"], "points": points, "bearings": bearings,
+        "metadata": metadata, "issues": issues, "observations": obs, "file": sc.to_bytes().decode("utf-8"), "prior": prior,
+        "truth": {"x": tx, "y": ty, **sc.truth["unknown"], "heading_deg": sc.truth.get("heading_deg"),
+                  "forged": sc.noise.get("force") == "tampered"},
     }
-    if fit and not any(i["level"] == "error" for i in issues):
-        f = fit_scenario(sc)
-        post = f["posterior"]
-        coarse_post = M1.likelihood(f["coarse"], obs, sc.module_params).posterior()
-        regions = np.zeros(post.shape)
-        regions[credible_mask(post, 0.95)] = 1
-        regions[credible_mask(post, 0.5)] = 2
-        lat, lon = f["fine"].latlon()
-        r, c = np.unravel_index(int(np.argmax(post)), post.shape)
-        me, mn, _ = frame.to_enu(lat[r, c], lon[r, c])
-        cell = f["fine"].nearest_cell(truth)
-        map_point = GeoPoint(float(lat[r, c]), float(lon[r, c]))
-        out["fit"] = {
-            "coarse": _image_layer(f["coarse"], coarse_post / coarse_post.max(), frame),
-            "fine": _image_layer(f["fine"], post / post.max(), frame),
-            "regions": _image_layer(f["fine"], regions, frame),
-            "map": {"x": float(me), "y": float(mn), **map_point.to_record(), "error_m": decimal_str(inverse(map_point, truth).distance_m, 1)},
-            "area_m2": {f"{lv:g}": decimal_str(float(credible_mask(post, lv).sum()) * f["fine"].cell_area_m2, 0) for lv in LEVELS},
-            "truth_level": None if cell is None else decimal_str(truth_level(post, cell), 4),
-            "grid": f["fine"].describe(), "digest": f["field"].digest(),
-            "module": {"name": M1.name, "version": M1.version, "params": f["field"].params},
-        }
+    if any(i["level"] == "error" for i in issues):
+        return out
+    priors, layer = _priors_for(prior, sc)
+    post = infer_scenario(sc, priors=priors)
+    p = post.probabilities
+    dens = p / post.cells.area_m2
+    e, n = post.cells.enu()
+    keep = dens >= dens.max() * 1e-4          # cells too faint to see are not sent
+    best = map_point(post)
+    bx, by, _ = frame.to_enu(best.lat_deg, best.lon_deg)
+    truth = GeoPoint.from_record(sc.truth["unknown"])
+    cell = post.cells.locate_point(truth)
+    summary = summarise(post)
+    out["fit"] = {
+        "cells": {"x": _round_list(e[keep], 2), "y": _round_list(n[keep], 2), "size": _round_list(post.cells.size_m[keep], 3),
+                  "value": _round_list(dens[keep] / dens.max(), 5), "total": int(p.size)},
+        "outline50": _region_outline(post, credible_region(post, 0.5)),
+        "outline95": _region_outline(post, credible_region(post, 0.95)),
+        "map": {"x": float(bx), "y": float(by), **best.to_record(), "error_m": decimal_str(inverse(best, truth).distance_m, 1)},
+        "area_m2": {r["level"]: r["area_m2"] for r in summary["regions"]},
+        "truth_level": None if cell < 0 else decimal_str(truth_level(post, cell), 4),
+        "grid": post.cells.describe(), "digest": summary["posterior_sha256"], "prior": post.prior_record(),
+        "constraints": [c.describe() for c in post.constraints], "diagnostics": run_all(post),
+        "layer": None if layer is None else {"title": layer["title"], "licence": layer["licence"], "segments": _layer_segments(layer, frame)},
+    }
     return out
 
 
 def scenario_generate(body: dict) -> dict:
     seed, params = _scenario_params(body)
-    return scenario_view(generate("geometry", seed, params))
+    prior = body.get("prior", "uniform")
+    if prior not in PRIOR_OPTIONS:
+        raise ApiError("out_of_range", "unknown prior", field="prior")
+    return scenario_view(generate("combined", seed, params), prior)
 
 
 def scenario_open(body: dict) -> dict:
@@ -216,7 +284,12 @@ def scenario_open(body: dict) -> dict:
             sc = load_scenario(path)
         except (ValueError, TypeError, KeyError) as exc:
             raise ApiError("file_invalid", str(exc)) from None
-    return scenario_view(sc)
+    if sc.generator != "combined":
+        raise ApiError("file_invalid", "this scenario was made by an earlier version; generate it again")
+    prior = body.get("prior", "uniform")
+    if prior not in PRIOR_OPTIONS:
+        raise ApiError("out_of_range", "unknown prior", field="prior")
+    return scenario_view(sc, prior)
 
 
 # --------------------------------------------------------------------------- background jobs
@@ -275,13 +348,64 @@ def calibration_job(body: dict, jobs: Jobs) -> dict:
         raise ApiError("seed_invalid", "first_seed must be a whole number from 0")
 
     def work(progress, cancelled):
-        res = run_calibration(params, range(first, first + runs), progress=progress, cancelled=cancelled)
+        res = run_combined_calibration(params, range(first, first + runs), progress=progress, cancelled=cancelled)
         return {"params": params, "first_seed": first, **res.summary(), "calibrated": res.calibrated(),
                 "truth_levels": [round(x, 5) for x in res.truth_levels],
                 "errors_m": [round(x, 2) for x in res.errors_m],
-                "module": {"name": M1.name, "version": M1.version}}
+                "engine": {"name": "geoworkosint.infer", "version": ENGINE_VERSION}}
 
     return {"job_id": jobs.start("calibration", work)}
+
+
+# --------------------------------------------------------------------------- reference geodata (read-only preview)
+def geodata_preview(body: dict) -> dict:
+    """Read a reference file in the isolated worker and show what an import would record. Nothing is
+    stored: importing into a case is done with ``geoworkosint.geodata.import_layer``."""
+    from ..geodata.layers import LayerError, normalise
+    raw = body.get("path")
+    if not isinstance(raw, str) or not raw.strip():
+        raise ApiError("path_missing", "no file given")
+    path = Path(raw.strip()).expanduser()
+    if not path.is_file():
+        raise ApiError("path_not_file", "that is not a file", path=str(path))
+    if path.stat().st_size > 200 * 1024 * 1024:
+        raise ApiError("file_too_large", "the file is larger than 200 MB")
+    meta = body.get("meta") or {}
+    try:
+        layer = normalise(path.read_bytes(), path.name, meta)
+    except LayerError as exc:
+        raise ApiError(exc.code, str(exc)) from None
+    b = layer["bounds"]
+    centre = GeoPoint((float(b["south"]) + float(b["north"])) / 2, (float(b["west"]) + float(b["east"])) / 2)
+    frame = LocalFrame(centre)
+    out = {"layer": {k: v for k, v in layer.items() if k != "features"}, "centre": centre.to_record()}
+    if layer["kind"] == "vector":
+        import shapely
+        from ..geodata.priors import layer_geometries
+        try:
+            geoms = layer_geometries(layer)
+        except LayerError as exc:
+            raise ApiError(exc.code, str(exc)) from None
+        pts, segs = [], []
+        for g, f in zip(geoms, [f for f in layer["features"]]):
+            if g.geom_type == "Point":
+                e, n, _ = frame.to_enu(g.y, g.x)
+                pts.append({"x": float(e), "y": float(n), "label": str(f["properties"].get("name") or f["id"])[:40]})
+            else:
+                def proj(xy):
+                    e, n, _ = frame.to_enu(xy[:, 1], xy[:, 0], 0.0)
+                    return np.column_stack([e, n])
+                segs += _segments(shapely.transform(g, proj))
+                if len(segs) > 200_000:
+                    break
+        out.update({"points": pts, "segments": segs[:200_000],
+                    "properties": [f["properties"] for f in layer["features"][:200]]})
+    else:
+        corners = [(b["west"], b["south"]), (b["east"], b["south"]), (b["east"], b["north"]), (b["west"], b["north"])]
+        xy = [frame.to_enu(float(la), float(lo)) for lo, la in corners]
+        xy = [(float(e), float(n)) for e, n, _ in xy]
+        out.update({"points": [], "segments": [[*xy[i], *xy[(i + 1) % 4]] for i in range(4)], "properties": []})
+    return out
 
 
 # --------------------------------------------------------------------------- cases (read-only)

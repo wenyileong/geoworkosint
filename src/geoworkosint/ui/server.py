@@ -52,6 +52,7 @@ ROUTES: tuple[tuple[str, str, str], ...] = (
     ("POST", "/api/calibration", "calibrate M1 over many scenarios in the background {params, runs, first_seed}; 202"),
     ("POST", "/api/jobs/{job_id}/cancel", "cancel a background job"),
     ("POST", "/api/cases/inspect", "verify a case folder and list its objects, read-only {path}"),
+    ("POST", "/api/geodata/preview", "read a reference layer file and show what an import would record {path, meta}"),
     ("POST", "/api/quit", "stop the server"),
 )
 
@@ -204,6 +205,7 @@ class Handler(BaseHTTPRequestHandler):
             ("scenarios", "generate"): lambda: api.scenario_generate(body),
             ("scenarios", "open"): lambda: api.scenario_open(body),
             ("cases", "inspect"): lambda: api.case_inspect(body),
+            ("geodata", "preview"): lambda: api.geodata_preview(body),
         }
         key = tuple(parts)
         if key in table:
