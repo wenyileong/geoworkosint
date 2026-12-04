@@ -11,7 +11,7 @@ Reads the metadata embedded in evidence objects (and the metadata platforms publ
 ## Model
 
 1. **Working copy.** Each extractor runs as a separate process on a copy of the object in a fresh temporary folder, with a minimal environment (HTTP proxies pointed at a closed local port), a time limit and, on POSIX, CPU, memory and file-size limits. The copy is hashed before and after; a tool that changes its input is treated as failed. Python libraries (pikepdf, c2pa-python) run in a separate `python -I` process for the same reason. Tika is reached only over the loopback interface.
-2. **Raw output.** The tool's output is stored byte for byte as a derivative of the object, with an extraction-run record (tool name, version, SHA-256 of the program, arguments, outcome, isolation) in the same ledger event.
+2. **Raw output.** The tool's output is stored byte for byte as a derivative of the object, with an extraction-run record (tool name, version, SHA-256 of the program, arguments, outcome, isolation) in the same ledger event. Where a package manager has put a launcher on the PATH (a Chocolatey or Scoop shim), the launcher is followed to the program behind it, that program is run and hashed, and the launcher's hash is recorded beside it; a launcher that cannot be followed is recorded as unresolved.
 3. **Assertions.** A normaliser maps raw tags to a fixed vocabulary of canonical keys. Each assertion keeps the raw tag and raw value, a value type, a time-zone status, a reliability class (`embedded_device`, `embedded_software`, `platform_supplied`, `provenance_signed`, `container_structural`) and flags. Numbers are exact decimal strings; floating-point values are never used.
 4. **Consistency checks.** Assertions about the same object from different tools are compared: coordinates within 0.0001 degrees and durations within 0.1 s count as rounding; local and absolute times are compared allowing for time-zone differences; GPS time is compared with camera time (2-minute tolerance); capture after platform upload, implausible dates, software processing and invalid content credentials are flagged.
 5. **Acquisition.** Web pages are captured as WARC (the full HTTP exchange). Platform media are downloaded with yt-dlp or gallery-dl; the ingest event records the tool, version, program hash and full command line, and the platform's metadata file is stored and normalised as `platform_supplied` claims.
@@ -48,3 +48,4 @@ T-EXTRACT-001 to T-EXTRACT-005 and T-ACQ-001: synthetic JPEG, MP4 and PDF files 
 ## Change history
 
 - 2026-12-05: Created with Phase 2 (version 0.4.0).
+- 2026-12-05: Launchers followed to the real program (version 0.4.1).

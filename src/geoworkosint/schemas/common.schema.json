@@ -92,6 +92,17 @@
           "type": "array",
           "items": { "type": "string", "maxLength": 4096 },
           "maxItems": 256
+        },
+        "launcher": {
+          "description": "A launcher found on the PATH in front of the program (eg a Chocolatey shim). binary_sha256 is the program's hash when resolved is true, otherwise the launcher's.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "sha256", "resolved"],
+          "properties": {
+            "kind": { "enum": ["chocolatey_shim", "scoop_shim"] },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "resolved": { "type": "boolean" }
+          }
         }
       }
     },

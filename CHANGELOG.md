@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 (launchers resolved to the real programs)
+
+- Tool discovery follows package-manager launchers to the program behind them: Chocolatey shims (asked for their target with `--shimgen-help`, which exits without starting the target) and Scoop shims (read from the `.shim` file beside them). The target is the program run and hashed; the launcher's hash is recorded beside it in a new optional `launcher` block of the tool record, with `resolved` false if it could not be followed, so a record never claims more than is known.
+- Findings: on the Windows CI runner every extractor came from Chocolatey, so the program hash recorded for ExifTool, ffprobe and MediaInfo was the hash of a launcher, which is the same kind of file for every program it fronts and identifies none of them.
+
 ## 0.4.0 (Phase 2: acquisition and metadata extraction)
 
 - `geoworkosint.extract`: extractors run as separate processes on a working copy in a fresh folder, with a scrubbed environment, proxies pointed at a closed port, a time limit and (on POSIX) resource limits; the copy is hashed before and after.
