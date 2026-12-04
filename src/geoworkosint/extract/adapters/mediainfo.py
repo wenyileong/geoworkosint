@@ -22,6 +22,24 @@ def _date(value: str) -> tuple[str, str, str] | None:
     return (local, "local_datetime_without_offset", "unknown") if local else None
 
 
+#: Field names MediaInfo versions have used for an ISO 6709 location, most specific first.
+LOCATION_FIELDS = ("xyz", "Recorded_Location", "Location", "location", "com_apple_quicktime_location_ISO6709")
+
+
+def _find_location(track: dict[str, Any]) -> tuple[str, str, tuple[str, str, str | None]] | None:
+    """Locate an ISO 6709 string in a General track, whichever field this MediaInfo version uses."""
+    extra = track.get("extra") if isinstance(track.get("extra"), dict) else {}
+    candidates = [(f, track.get(f)) for f in LOCATION_FIELDS] + [(f"extra.{f}", extra.get(f)) for f in LOCATION_FIELDS]
+    candidates += [(k, v) for k, v in track.items() if k not in LOCATION_FIELDS]
+    candidates += [(f"extra.{k}", v) for k, v in extra.items() if k not in LOCATION_FIELDS]
+    for field, value in candidates:
+        if isinstance(value, str):
+            parsed = parse_iso6709(value)
+            if parsed:
+                return field, value, parsed
+    return None
+
+
 class MediaInfoAdapter:
     name = "mediainfo"
 
@@ -59,19 +77,15 @@ class MediaInfoAdapter:
                         flags = [] if d[2] == "utc" else ["timezone_ambiguous"]
                         out.append(Partial("capture.datetime", d[0], f"{p}.Recorded_Date", raw_text(t["Recorded_Date"]),
                                            DEVICE, value_type=d[1], timezone_status=d[2], flags=flags))
-                extra = t.get("extra") or {}
-                loc = next((v for v in (t.get("xyz"), t.get("Recorded_Location"), t.get("Location"),
-                                        extra.get("location"), extra.get("xyz"),
-                                        extra.get("com_apple_quicktime_location_ISO6709"))
-                            if isinstance(v, str) and v.strip()), None)
-                if isinstance(loc, str):
-                    out.append(Partial("capture.gps.location_iso6709", loc, f"{p}.location", loc, DEVICE))
-                    parsed = parse_iso6709(loc)
-                    if parsed:
-                        out.append(Partial("capture.gps.latitude", parsed[0], f"{p}.location", loc, DEVICE))
-                        out.append(Partial("capture.gps.longitude", parsed[1], f"{p}.location", loc, DEVICE))
-                        if parsed[2] is not None:
-                            out.append(Partial("capture.gps.altitude", parsed[2], f"{p}.location", loc, DEVICE))
+                found = _find_location(t)
+                if found:
+                    field, loc, parsed = found
+                    tag = f"{p}.{field}"
+                    out.append(Partial("capture.gps.location_iso6709", loc, tag, loc, DEVICE))
+                    out.append(Partial("capture.gps.latitude", parsed[0], tag, loc, DEVICE))
+                    out.append(Partial("capture.gps.longitude", parsed[1], tag, loc, DEVICE))
+                    if parsed[2] is not None:
+                        out.append(Partial("capture.gps.altitude", parsed[2], tag, loc, DEVICE))
             elif kind == "Video":
                 if "Format" in t:
                     out.append(Partial("media.video_codec", t["Format"], f"{p}.Format", raw_text(t["Format"]), STRUCT))

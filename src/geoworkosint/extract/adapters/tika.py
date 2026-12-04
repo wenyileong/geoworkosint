@@ -64,7 +64,11 @@ class TikaAdapter:
 
     def run(self, data: bytes, original_name: str) -> WorkerResult:
         req = urllib.request.Request(self.url + "/rmeta/ignore", data=data, method="PUT",
-                                     headers={"Accept": "application/json"})
+                                     headers={"Accept": "application/json",
+                                              # Without this, urllib labels the body as a web form and Tika
+                                              # trusts the label, parsing nothing. Octet-stream makes Tika
+                                              # detect the real type from the content.
+                                              "Content-Type": "application/octet-stream"})
         start = time.monotonic()
         try:
             with self._opener().open(req, timeout=self.timeout_s) as resp:

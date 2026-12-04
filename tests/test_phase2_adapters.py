@@ -232,6 +232,7 @@ def test_tika_adapter_plumbing_with_stub_server(case, tmp_path):
 
         def do_PUT(self):
             received["body"] = self.rfile.read(int(self.headers["Content-Length"]))
+            received["content_type"] = self.headers.get("Content-Type")
             body = json.dumps([{"Content-Type": "application/pdf", "dc:title": "Synthetic memo",
                                 "dcterms:created": "2026-03-14T01:21:07Z", "xmpTPg:NPages": "2",
                                 "pdf:producer": "SynthPDF 1.0"}]).encode()
@@ -250,6 +251,7 @@ def test_tika_adapter_plumbing_with_stub_server(case, tmp_path):
     finally:
         server.shutdown()
     assert received["body"] == path.read_bytes()
+    assert received["content_type"] == "application/octet-stream"  # never a form label Tika would trust
     by = _values(out.assertions)
     assert by["document.created"][0]["value"] == "2026-03-14T01:21:07+00:00"
     assert by["document.page_count"][0]["value"] == 2

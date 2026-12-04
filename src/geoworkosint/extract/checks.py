@@ -95,6 +95,17 @@ def cross_check(assertions: list[dict[str, Any]], now: datetime | None = None) -
                                            "probably a time-zone difference, not a different moment"))
                     else:
                         flags.append(_flag("conflict", "warning", key, [a, b], f"times differ by {d} from UTC"))
+        elif key == "capture.gps.location_iso6709":
+            from .base import parse_iso6709
+
+            positions = {parse_iso6709(str(a["value"]))[:2] if parse_iso6709(str(a["value"])) else str(a["value"]) for a in group}
+            if len(positions) > 1:
+                lats = [Decimal(p[0]) for p in positions if isinstance(p, tuple)]
+                lons = [Decimal(p[1]) for p in positions if isinstance(p, tuple)]
+                if len(lats) == len(positions) and max(lats) - min(lats) <= COORD_TOLERANCE and max(lons) - min(lons) <= COORD_TOLERANCE:
+                    flags.append(_flag("minor_disagreement", "info", key, group, "the same position written with different precision"))
+                else:
+                    flags.append(_flag("conflict", "warning", key, group, f"{len(positions)} different positions"))
         else:
             norm = {str(a["value"]).strip().casefold() for a in group}
             if len(norm) > 1:

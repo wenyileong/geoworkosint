@@ -79,6 +79,16 @@ def test_capture_after_upload_and_processing_flags():
     assert "captured_after_upload" in codes(flags) and "processed_by_software" in codes(flags)
 
 
+def test_iso6709_strings_compared_by_position():
+    """Covers: T-EXTRACT-004"""
+    assert codes(cross_check([A("capture.gps.location_iso6709", "+03.1390+101.6869/"),
+                              A("capture.gps.location_iso6709", "+3.139+101.6869/")], NOW)) == []
+    assert codes(cross_check([A("capture.gps.location_iso6709", "+03.1390+101.6869/"),
+                              A("capture.gps.location_iso6709", "+03.13899+101.68689/")], NOW)) == ["minor_disagreement"]
+    assert codes(cross_check([A("capture.gps.location_iso6709", "+03.1390+101.6869/"),
+                              A("capture.gps.location_iso6709", "+04.1390+101.6869/")], NOW)) == ["conflict"]
+
+
 def test_text_values_compared_case_insensitively():
     """Covers: T-EXTRACT-004"""
     assert cross_check([A("device.make", "SynthCam"), A("device.make", "SYNTHCAM ")], NOW) == []
