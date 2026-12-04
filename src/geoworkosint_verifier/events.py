@@ -29,6 +29,7 @@ EVENT_TYPES = frozenset(
     {
         "case.create", "key.create", "key.revoke", "ingest", "derive", "view",
         "tombstone", "config.change", "incident", "checkpoint", "anchor", "note",
+        "transfer.out", "transfer.in", "transfer.abort", "object.export",
     }
 )
 
@@ -40,6 +41,7 @@ KEY_ID = re.compile(r"^ed25519:([0-9a-f]{64})$")
 LEDGER_DB = ("ledger", "ledger.sqlite")
 LEDGER_JSONL = ("ledger", "ledger.jsonl")
 VAULT_OBJECTS = ("vault", "objects", "sha256")
+COPY_NOTICE = "COPY-NOTICE.json"
 
 
 def object_relpath(sha256_hex: str) -> tuple[str, ...]:

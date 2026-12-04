@@ -29,3 +29,8 @@ R-027,F7,Export,Exports must carry metadata in a form a tribunal can ingest,EXPO
 R-028,F8,Data protection,Processing of personal data must have a recorded lawful basis retention limits and redaction,DP-01;VAULT-07,,Planned,
 R-029,F1,Investigator wellbeing,Graphic material must be shielded by default and access to it recorded,SAFE-01,,Planned,
 R-030,F9,Time-stamp tokens,Independent time attestation should not depend on a single authority,LEDGER-05B,,Planned,OpenTimestamps planned for Phase 9
+R-031,F5,Retention and schedules,A schedule of all material held and how each item was used must be producible on demand,INV-01;INV-02,T-INV-001;T-INV-002,Implemented,
+R-032,F1,Chain of custody,Each transfer of custody must be recorded attributed and verifiable at both ends,CUSTODY-01;CUSTODY-05;CUSTODY-06,T-CUSTODY-001;T-CUSTODY-005,Implemented,
+R-033,F2,Preservation,Moving or copying material must not alter it and must be checked before the copy is relied upon,CUSTODY-02;CUSTODY-04,T-CUSTODY-002;T-CUSTODY-004;T-CUSTODY-006,Implemented,
+R-034,F2,Preservation,Copies must be distinguishable from the working original and the record must not fork undetected,CUSTODY-03;CUSTODY-06,T-CUSTODY-003;T-CUSTODY-005,Implemented,
+R-035,F2,Acquisition,Material received from another investigation must carry verifiable provenance to its source record,CUSTODY-07;CUSTODY-08,T-CUSTODY-007;T-CUSTODY-008,Implemented,

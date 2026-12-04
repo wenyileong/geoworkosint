@@ -10,6 +10,7 @@ The full design is in [`docs/build-plan.md`](docs/build-plan.md). Development an
 |---|---|---|
 | 0 | Specification and governance: schemas, requirements traceability, licence policy, threat model, method cards | Complete (0.1.0) |
 | 1 | Evidence vault, audit ledger, standalone verifier | Complete (0.2.0) |
+| 1+ | File management: inventory, moving and copying cases and objects safely | Complete (0.3.0) |
 | 2 | Acquisition and metadata extraction | Next |
 | 3 to 10 | Geometry, inference, media, acoustic, Doppler, reporting, hardening, external validation | Planned |
 
@@ -56,6 +57,23 @@ Verify a case independently (exit status 0 pass, 2 warnings, 1 failure):
 ```
 python -m geoworkosint_verifier cases/example --tsa-root tsa-root.pem --witness 120:<root>
 ```
+
+## Managing files (inventory and transfers)
+
+```python
+from geoworkosint.inventory import build_inventory, write_csv, locate
+from geoworkosint.custody import transfer_case, export_bundle, import_bundle, transfer_objects
+
+write_csv(build_inventory("cases/example"), "inventory.csv")       # what is held and how it was used
+locate("cases/example", "D:/Downloads/some-file.jpg")               # is this file (by content) in the case?
+
+transfer_case(case, "E:/cases/example", mode="handoff")            # move custody to another folder
+transfer_case(case, "F:/disclosure/example", mode="copy")          # read-only copy
+export_bundle(case, "example.gwbundle", mode="handoff")             # to another device ...
+import_bundle("example.gwbundle", "C:/cases/example", receiver=me)  # ... and receive it there
+```
+
+Never copy a case folder by hand while you keep working in the original: two live copies fork the record. Use a handoff (move) or a copy (read-only).
 
 ## Design rules in brief
 

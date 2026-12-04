@@ -181,6 +181,54 @@
     ]
   },
   {
+    "example": "ledger-event-transfer",
+    "description": "unknown transfer mode",
+    "op": "set",
+    "path": [
+      "params",
+      "mode"
+    ],
+    "value": "lend",
+    "keyword": "enum",
+    "error_path": [
+      "params",
+      "mode"
+    ]
+  },
+  {
+    "example": "ledger-event-transfer",
+    "description": "transfer id format",
+    "op": "set",
+    "path": [
+      "params",
+      "transfer_id"
+    ],
+    "value": "tr_1",
+    "keyword": "pattern",
+    "error_path": [
+      "params",
+      "transfer_id"
+    ]
+  },
+  {
+    "example": "ledger-event-transfer",
+    "description": "transfer.out carries no objects",
+    "op": "set",
+    "path": [
+      "inputs"
+    ],
+    "value": [
+      {
+        "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "x"
+      }
+    ],
+    "keyword": "maxItems",
+    "error_path": [
+      "inputs"
+    ]
+  },
+  {
     "example": "evidence-item",
     "description": "unknown acquisition method",
     "op": "set",

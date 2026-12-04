@@ -1,0 +1,30 @@
+{
+  "schema": "ledger.event/1",
+  "seq": 12,
+  "event_id": "ev_cccccccccccccccccccccccccccccccc",
+  "case_id": "case_11111111111111111111111111111111",
+  "type": "transfer.out",
+  "actor": {
+    "user_id": "u_leong",
+    "key_id": "ed25519:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "time_utc": "2027-01-16T09:00:00.000Z",
+  "inputs": [],
+  "outputs": [],
+  "tool": null,
+  "environment": {
+    "app_version": "0.1.0",
+    "python": "3.13.0",
+    "os": "Windows-11",
+    "lockfile_sha256": null
+  },
+  "params": {
+    "transfer_id": "tr_11111111111111111111111111111111",
+    "mode": "handoff",
+    "destination_label": "Laptop via USB"
+  },
+  "justification": "Case handed off",
+  "prev_hash": "6666666666666666666666666666666666666666666666666666666666666666",
+  "event_hash": "7777777777777777777777777777777777777777777777777777777777777777",
+  "signature": "88888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888"
+}

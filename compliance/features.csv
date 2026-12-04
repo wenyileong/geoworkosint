@@ -37,3 +37,13 @@ EXPORT-04,export,8,Planned,Supporting statement profile for Evidence Act 1950 s 
 EXPORT-05,export,8,Planned,Disclosure schedule including rejected items and abandoned hypotheses
 DP-01,platform,9,Planned,Lawful-basis record DPIA template retention timers and redaction as derivatives
 SAFE-01,media,5,Planned,Graphic-content blurring by default with viewing logged
+INV-01,custody,1,Implemented,Read-only inventory of every object with provenance status integrity and use history exportable as CSV
+INV-02,custody,1,Implemented,Locate outside files by content and list vault objects that no event accounts for
+CUSTODY-01,custody,1,Implemented,Handoff of a case to another folder with transfer.out and transfer.in events and a read-only source
+CUSTODY-02,custody,1,Implemented,Staged transfers checked against a SHA-256 manifest and the verifier before the destination is named; failures rolled back and recorded
+CUSTODY-03,custody,1,Implemented,Read-only copies carrying a copy notice and refused for writing
+CUSTODY-04,custody,1,Implemented,Manifests listing every case file with SHA-256 and size
+CUSTODY-05,custody,1,Implemented,Single-file bundles for transfer between devices with safe unpacking
+CUSTODY-06,custody,1,Implemented,Verifier rules for handoffs and copies plus ledger comparison that detects forks
+CUSTODY-07,custody,1,Implemented,Transfer of individual objects between cases with object.export and received ingest events
+CUSTODY-08,custody,1,Implemented,Cross-case provenance check of received objects against the exporting case

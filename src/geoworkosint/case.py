@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from geoworkosint_verifier.events import (
+    COPY_NOTICE,
     SCHEMA_TAG,
     anchor_message,
     compute_event_hash,
@@ -89,7 +90,8 @@ class Case:
         return case
 
     @classmethod
-    def open(cls, case_dir: Path | str, signer: Signer, allow_damaged: bool = False) -> "Case":
+    def open(cls, case_dir: Path | str, signer: Signer, allow_damaged: bool = False,
+             _allow_handed_off: bool = False) -> "Case":
         """Open a case for writing after verifying it.
 
         A case that fails verification is refused unless ``allow_damaged`` is
@@ -97,6 +99,8 @@ class Case:
         before anything else.
         """
         case_dir = Path(case_dir)
+        if (case_dir / COPY_NOTICE).exists():
+            raise CaseError(f"{case_dir} is a read-only copy; open the live case instead")
         report = verify_case(case_dir)
         store = LedgerStore(case_dir)
         store.connect()
@@ -106,7 +110,14 @@ class Case:
             store.close()
             raise CaseError("ledger is empty")
         case = cls(case_dir, signer, store, genesis["case_id"])
-        keys = case._key_registry()
+        state = case._state()
+        if state["custody_state"] == "handed_off" and not _allow_handed_off:
+            store.close()
+            raise CaseError(
+                f"custody of this case was handed off (transfer {state['pending_transfer']}); it is now read-only here. "
+                "If the transfer never arrived, use Case.abort_transfer."
+            )
+        keys = state["keys"]
         entry = keys.get(signer.key_id)
         if entry is None or entry["revoked_at"] is not None:
             store.close()
@@ -131,10 +142,30 @@ class Case:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
-    def _key_registry(self) -> dict[str, dict[str, Any]]:
+    def _state(self) -> dict[str, Any]:
         from geoworkosint_verifier.verify import Report as _Report, verify_events
 
-        return verify_events(list(self.store.events()), _Report(str(self.case_dir)))["keys"]
+        return verify_events(list(self.store.events()), _Report(str(self.case_dir)))
+
+    def _key_registry(self) -> dict[str, dict[str, Any]]:
+        return self._state()["keys"]
+
+    @classmethod
+    def abort_transfer(cls, case_dir: Path | str, signer: Signer, reason: str) -> dict[str, Any]:
+        """Return a handed-off case to active use when the transfer did not complete.
+
+        Use only if the destination copy was never opened for writing; otherwise the
+        two copies would diverge (which the verifier's ledger comparison detects).
+        """
+        case = cls.open(case_dir, signer, _allow_handed_off=True)
+        try:
+            state = case._state()
+            if state["custody_state"] != "handed_off":
+                raise CaseError("no handoff is pending")
+            return case._append("transfer.abort", params={"transfer_id": state["pending_transfer"]},
+                                justification=reason)
+        finally:
+            case.close()
 
     # ------------------------------------------------------------- writing
 

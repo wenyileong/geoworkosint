@@ -29,3 +29,5 @@ The workbench aims to make tampering **detectable**, not impossible. Anyone with
 | TM-11 | Tampering | The time-stamping authority is unavailable or later untrusted | LEDGER-05;LEDGER-06 | Dual anchoring planned (LEDGER-05B) |
 | TM-12 | Information disclosure | Investigators are exposed to graphic material without warning | SAFE-01 | Planned for Phase 5 |
 | TM-13 | Tampering | Undefined or malformed records enter the ledger | GOV-05;LEDGER-07 | None beyond schema gaps |
+| TM-14 | Tampering | Material is altered or lost while a case is moved between folders or devices | CUSTODY-02;CUSTODY-04;CUSTODY-05 | A bundle intercepted and replaced wholesale is detected only against an external witness or anchor |
+| TM-15 | Repudiation | Two copies of a case are both extended, so neither record is complete | CUSTODY-01;CUSTODY-03;CUSTODY-06 | A determined user can strip protections; the fork is then detectable by comparison, not prevented |

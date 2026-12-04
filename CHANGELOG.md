@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 (file management: inventory and custody transfers)
+
+- `geoworkosint.inventory`: read-only schedule of every object in a case with its provenance, status, integrity and use history (views, derivations, exports, tombstones), CSV export, lookup of outside files by content, and a list of vault objects no event accounts for.
+- `geoworkosint.custody`:
+  - `transfer_case` moves (handoff) or copies a case to another folder; `export_bundle` and `import_bundle` do the same between devices through a single ZIP file.
+  - Every transfer is staged beside the destination, checked against a SHA-256 manifest and by the verifier, and only then named. Nothing is overwritten; failures are rolled back and recorded.
+  - Handoffs leave the source read-only; copies carry a notice and refuse writing; `Case.abort_transfer` recovers from a lost bundle.
+  - `transfer_objects` sends individual objects between cases with provenance at both ends.
+- Verifier: handoff and receipt rules, copy-notice checks, layout checks for stray files and interrupted writes, `compare_ledgers` (identical, prefix, fork or unrelated) and `verify_object_provenance`.
+- New event types: `transfer.out`, `transfer.in`, `transfer.abort`, `object.export`; ingest may carry a provenance block.
+- Design decision recorded: a handoff must be followed immediately by its receipt or an abort, so two live copies of a case cannot both grow without the verifier noticing.
+
 ## 0.2.0 (Phase 1: evidence vault, audit ledger, standalone verifier)
 
 - Content-addressed, write-once evidence vault with SHA-256 and SHA3-256 digests, read-only objects, verified reads and tombstoning.

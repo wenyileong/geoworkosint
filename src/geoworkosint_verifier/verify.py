@@ -27,6 +27,7 @@ from typing import Any
 from . import __version__
 from .canonical import CanonicalisationError, canonicalize
 from .events import (
+    COPY_NOTICE,
     EVENT_FIELDS,
     EVENT_TYPES,
     GENESIS_PREV_HASH,
@@ -288,6 +289,9 @@ def verify_events(events: list[dict[str, Any]], report: Report, tsa_roots: list[
     event_ids: set[str] = set()
     last_time: datetime | None = None
     chain_ok = True
+    pending_handoff: tuple[int, Any] | None = None
+    transfer_ids: set[Any] = set()
+    last_transfer_out: dict[str, Any] | None = None
 
     for i, ev in enumerate(events):
         if not ev or not _shape_ok(ev, i, report):
@@ -328,6 +332,29 @@ def verify_events(events: list[dict[str, Any]], report: Report, tsa_roots: list[
         last_time = t if t is not None else last_time
 
         etype, params, actor = ev["type"], ev["params"], ev["actor"]
+
+        # --- custody: after a handoff, only the matching receipt or an abort may follow
+        if pending_handoff is not None:
+            out_seq, tid = pending_handoff
+            pending_handoff = None
+            if etype == "transfer.in" and params.get("transfer_id") == tid:
+                if params.get("source_event_hash") != hashes[out_seq]:
+                    report.add(FAIL, "transfer-mismatch", "receipt names a different source event than the handoff before it", i)
+            elif etype == "transfer.abort" and params.get("transfer_id") == tid:
+                pass
+            else:
+                report.add(FAIL, "write-after-handoff",
+                           f"event recorded after custody was handed off at event {out_seq} without a matching receipt", i)
+        elif etype in ("transfer.in", "transfer.abort"):
+            report.add(FAIL, "transfer-unmatched", f"{etype} does not immediately follow a matching handoff", i)
+        if etype == "transfer.out":
+            tid = params.get("transfer_id")
+            if tid in transfer_ids:
+                report.add(FAIL, "transfer-duplicate", "transfer identifier used twice", i)
+            transfer_ids.add(tid)
+            last_transfer_out = {"seq": i, "transfer_id": tid, "mode": params.get("mode"), "event_hash": recomputed}
+            if params.get("mode") == "handoff":
+                pending_handoff = (i, tid)
 
         # --- signer and key registry
         if i == 0:
@@ -384,7 +411,7 @@ def verify_events(events: list[dict[str, Any]], report: Report, tsa_roots: list[
                 if ref["sha256"] in tombstoned:
                     report.add(WARN, "recreated", "object re-acquired after it was tombstoned", i)
                     tombstoned.pop(ref["sha256"])
-        if etype in ("derive", "view", "tombstone"):
+        if etype in ("derive", "view", "tombstone", "object.export"):
             if not ev["inputs"]:
                 report.add(FAIL, "no-input", f"{etype} event names no input", i)
             for ref in ev["inputs"]:
@@ -428,6 +455,7 @@ def verify_events(events: list[dict[str, Any]], report: Report, tsa_roots: list[
             "unanchored_events": len(events) - anchored_size,
             "objects_created": len(created),
             "objects_tombstoned": len(tombstoned),
+            "custody_state": "handed_off" if pending_handoff is not None else "active",
         }
     )
     if events and not active:
@@ -442,6 +470,10 @@ def verify_events(events: list[dict[str, Any]], report: Report, tsa_roots: list[
         "chain_ok": chain_ok,
         "case_id": case_id,
         "keys": {k: {"user_id": v.user_id, "from_seq": v.from_seq, "revoked_at": v.revoked_at} for k, v in keys.items()},
+        "custody_state": "handed_off" if pending_handoff is not None else "active",
+        "pending_transfer": pending_handoff[1] if pending_handoff is not None else None,
+        "last_transfer_out": last_transfer_out,
+        "last_event_seq": len(events) - 1,
     }
 
 
@@ -487,6 +519,57 @@ def verify_vault(case_dir: Path, state: dict[str, Any], report: Report) -> None:
                 report.add(WARN, "vault-unlogged-object", f"object {name[:12]}... is in the vault but no event records its acquisition")
 
 
+ALLOWED_TOP_LEVEL = {"ledger", "vault", COPY_NOTICE}
+ALLOWED_LEDGER_FILES = {LEDGER_DB[-1], LEDGER_JSONL[-1]}
+
+
+def verify_layout(case_dir: Path, state: dict[str, Any], report: Report) -> None:
+    """Check the case folder holds nothing unexpected, and check copy notices."""
+    for entry in sorted(case_dir.iterdir()):
+        if entry.name not in ALLOWED_TOP_LEVEL:
+            report.add(WARN, "case-stray-file", f"unexpected item in case folder: {entry.name}")
+    ledger_dir = case_dir / LEDGER_DB[0]
+    if ledger_dir.is_dir():
+        for entry in sorted(ledger_dir.iterdir()):
+            if entry.name.endswith("-journal"):
+                report.add(WARN, "ledger-journal", "a database journal is present: a write was interrupted or is in progress")
+            elif entry.name not in ALLOWED_LEDGER_FILES:
+                report.add(WARN, "case-stray-file", f"unexpected item in ledger folder: {entry.name}")
+    notice_path = case_dir / COPY_NOTICE
+    if notice_path.is_file():
+        try:
+            notice = strict_loads(notice_path.read_text(encoding="utf-8"))
+        except (StrictJSONError, ValueError, UnicodeDecodeError) as exc:
+            report.add(FAIL, "copy-notice", f"copy notice cannot be read: {exc}")
+            return
+        last = state.get("last_transfer_out")
+        if (last is None or last["mode"] != "copy" or last["transfer_id"] != notice.get("transfer_id")
+                or last["event_hash"] != notice.get("source_event_hash")):
+            report.add(FAIL, "copy-notice", "copy notice does not match a copy event in this ledger")
+        elif last["seq"] != state["last_event_seq"]:
+            report.add(FAIL, "copy-written-to",
+                       f"this is a read-only copy taken at event {last['seq']}, but {state['last_event_seq'] - last['seq']} event(s) were recorded in it afterwards")
+        else:
+            report.add(INFO, "read-only-copy", f"read-only copy taken at event {last['seq']} (transfer {last['transfer_id']})")
+        report.facts["copy_of_transfer"] = notice.get("transfer_id")
+
+
+def compare_ledgers(dir_a: Path | str, dir_b: Path | str) -> dict[str, Any]:
+    """Relationship between two copies of a case ledger: identical, prefix, fork or unrelated."""
+    ra, rb = Report(str(dir_a)), Report(str(dir_b))
+    ea = load_sqlite(Path(dir_a).joinpath(*LEDGER_DB), ra) or load_jsonl(Path(dir_a).joinpath(*LEDGER_JSONL), ra) or []
+    eb = load_sqlite(Path(dir_b).joinpath(*LEDGER_DB), rb) or load_jsonl(Path(dir_b).joinpath(*LEDGER_JSONL), rb) or []
+    if not ea or not eb or ea[0].get("case_id") != eb[0].get("case_id") or ea[0].get("event_hash") != eb[0].get("event_hash"):
+        return {"relation": "unrelated"}
+    n = min(len(ea), len(eb))
+    for i in range(n):
+        if ea[i].get("event_hash") != eb[i].get("event_hash"):
+            return {"relation": "fork", "diverges_at": i, "length_a": len(ea), "length_b": len(eb)}
+    if len(ea) == len(eb):
+        return {"relation": "identical", "length": n}
+    return {"relation": "a_prefix_of_b" if len(ea) < len(eb) else "b_prefix_of_a", "length_a": len(ea), "length_b": len(eb)}
+
+
 def verify_witnesses(hashes: list[str], witnesses: list[tuple[int, str]], report: Report) -> None:
     """Check the log against checkpoint roots held outside the case directory."""
     for size, root in witnesses:
@@ -529,10 +612,38 @@ def verify_case(case_dir: Path | str, witnesses: list[tuple[int, str]] | None = 
 
     state = verify_events(primary, report, tsa_roots)
     verify_vault(case_dir, state, report)
+    verify_layout(case_dir, state, report)
     if witnesses:
         verify_witnesses(state["hashes"], witnesses, report)
     if not any(f.level == FAIL for f in report.findings):
         report.add(PASS, "ok", "hash chain, signatures, checkpoints and stored objects are consistent")
+    return report
+
+
+def verify_object_provenance(dest_dir: Path | str, source_dirs: list[Path | str]) -> Report:
+    """Check that objects received from other cases match the exports recorded there."""
+    report = Report(str(dest_dir))
+    scratch = Report(str(dest_dir))
+    dest_events = load_sqlite(Path(dest_dir).joinpath(*LEDGER_DB), scratch) or []
+    exports: dict[str, dict[str, Any]] = {}
+    for src in source_dirs:
+        for ev in load_sqlite(Path(src).joinpath(*LEDGER_DB), Report(str(src))) or []:
+            if ev and ev.get("type") == "object.export":
+                exports[ev["event_hash"]] = ev
+    for ev in dest_events:
+        prov = ev.get("params", {}).get("provenance") if ev and ev.get("type") == "ingest" else None
+        if not prov:
+            continue
+        exp = exports.get(prov.get("export_event_hash"))
+        sha = ev["outputs"][0]["sha256"]
+        if exp is None:
+            report.add(WARN, "provenance-unchecked", f"object {sha[:12]}... names an export event not found in the cases supplied", ev["seq"])
+        elif (exp["case_id"] != prov.get("case_id") or exp["params"].get("transfer_id") != prov.get("transfer_id")
+              or exp["params"].get("destination_case_id") != ev["case_id"]
+              or sha not in {i["sha256"] for i in exp["inputs"]}):
+            report.add(FAIL, "provenance-mismatch", f"object {sha[:12]}... does not match the export it names", ev["seq"])
+        else:
+            report.add(INFO, "provenance-ok", f"object {sha[:12]}... matches export {prov['transfer_id']}", ev["seq"])
     return report
 
 
