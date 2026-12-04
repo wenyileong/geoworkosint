@@ -1,0 +1,307 @@
+"""A case: evidence vault plus signed, hash-chained audit ledger.
+
+Every change of state goes through :meth:`Case._append`, which builds the
+event, validates it against the ledger-event schema, hashes it canonically,
+signs it and writes it in one database transaction.
+"""
+
+from __future__ import annotations
+
+import base64
+import platform
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from geoworkosint_verifier.events import (
+    SCHEMA_TAG,
+    anchor_message,
+    compute_event_hash,
+    key_id_for,
+    signing_message,
+)
+from geoworkosint_verifier.merkle import tree_hash
+from geoworkosint_verifier.verify import FAIL, Report, verify_case
+
+from . import __version__, schemas
+from .anchor import AnchorError, AnchorProvider
+from .keys import Signer
+from .ledger import LedgerError, LedgerStore
+from .vault import IntegrityError, StoredObject, Vault
+
+
+class CaseError(Exception):
+    pass
+
+
+class CaseIntegrityError(CaseError):
+    """The case failed verification and was not opened for writing."""
+
+    def __init__(self, report: Report) -> None:
+        self.report = report
+        fails = [f for f in report.findings if f.level == FAIL]
+        super().__init__(f"case failed verification ({len(fails)} failure(s)); first: {fails[0].code}: {fails[0].message}")
+
+
+def utc_now() -> str:
+    now = datetime.now(timezone.utc)
+    return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
+
+
+def environment() -> dict[str, Any]:
+    return {
+        "app_version": __version__,
+        "python": platform.python_version(),
+        "os": platform.platform(terse=True)[:128] or "unknown",
+        "lockfile_sha256": None,
+    }
+
+
+class Case:
+    def __init__(self, case_dir: Path, signer: Signer, store: LedgerStore, case_id: str) -> None:
+        self.case_dir = case_dir
+        self.signer = signer
+        self.store = store
+        self.vault = Vault(case_dir)
+        self.case_id = case_id
+
+    # ------------------------------------------------------------ lifecycle
+
+    @classmethod
+    def create(cls, case_dir: Path | str, title: str, signer: Signer, display_name: str,
+               justification: str = "Case opened") -> "Case":
+        case_dir = Path(case_dir)
+        store = LedgerStore(case_dir)
+        if store.db_path.exists() or store.jsonl_path.exists():
+            raise CaseError(f"{case_dir} already contains a ledger")
+        store.connect(create=True)
+        case = cls(case_dir, signer, store, "case_" + uuid.uuid4().hex)
+        case.vault.initialise()
+        case._append(
+            "case.create",
+            params={"title": title, "public_key": signer.public_key_hex, "user_id": signer.user_id,
+                    "display_name": display_name},
+            justification=justification,
+        )
+        return case
+
+    @classmethod
+    def open(cls, case_dir: Path | str, signer: Signer, allow_damaged: bool = False) -> "Case":
+        """Open a case for writing after verifying it.
+
+        A case that fails verification is refused unless ``allow_damaged`` is
+        set, in which case an incident recording the failures is appended
+        before anything else.
+        """
+        case_dir = Path(case_dir)
+        report = verify_case(case_dir)
+        store = LedgerStore(case_dir)
+        store.connect()
+        try:
+            genesis = store.event(0)
+        except KeyError:
+            store.close()
+            raise CaseError("ledger is empty")
+        case = cls(case_dir, signer, store, genesis["case_id"])
+        keys = case._key_registry()
+        entry = keys.get(signer.key_id)
+        if entry is None or entry["revoked_at"] is not None:
+            store.close()
+            raise PermissionError("this signing key is not an active key of the case")
+        if entry["user_id"] != signer.user_id:
+            store.close()
+            raise PermissionError(f"this key belongs to {entry['user_id']}, not {signer.user_id}")
+        if report.outcome == FAIL:
+            if not allow_damaged:
+                store.close()
+                raise CaseIntegrityError(report)
+            fails = [f"{f.code}@{f.seq}" for f in report.findings if f.level == FAIL]
+            case.record_incident("integrity_failure", "Opened despite verification failures: " + ", ".join(fails)[:3900])
+        return case
+
+    def close(self) -> None:
+        self.store.close()
+
+    def __enter__(self) -> "Case":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def _key_registry(self) -> dict[str, dict[str, Any]]:
+        from geoworkosint_verifier.verify import Report as _Report, verify_events
+
+        return verify_events(list(self.store.events()), _Report(str(self.case_dir)))["keys"]
+
+    # ------------------------------------------------------------- writing
+
+    def _append(self, etype: str, *, params: dict[str, Any] | None = None,
+                inputs: list[dict[str, str]] | None = None, outputs: list[dict[str, str]] | None = None,
+                tool: dict[str, Any] | None = None, justification: str = "") -> dict[str, Any]:
+        signer = self.signer
+
+        def build(seq: int, prev_hash: str, store: LedgerStore) -> dict[str, Any]:
+            event: dict[str, Any] = {
+                "schema": SCHEMA_TAG,
+                "seq": seq,
+                "event_id": "ev_" + uuid.uuid4().hex,
+                "case_id": self.case_id,
+                "type": etype,
+                "actor": {"user_id": signer.user_id, "key_id": signer.key_id},
+                "time_utc": utc_now(),
+                "inputs": inputs or [],
+                "outputs": outputs or [],
+                "tool": tool,
+                "environment": environment(),
+                "params": _resolve(params, seq, store),
+                "justification": justification,
+                "prev_hash": prev_hash,
+            }
+            event["event_hash"] = compute_event_hash(event)
+            event["signature"] = signer.sign(signing_message(event["event_hash"]))
+            schemas.validate("ledger-event", event)
+            return event
+
+        return self.store.append(build)
+
+    # ------------------------------------------------------------ key management
+
+    def add_key(self, public_key_hex: str, user_id: str, display_name: str, justification: str) -> dict[str, Any]:
+        return self._append("key.create", params={"public_key": public_key_hex, "user_id": user_id,
+                                                  "display_name": display_name}, justification=justification)
+
+    def revoke_key(self, key_id: str, reason: str, justification: str) -> dict[str, Any]:
+        return self._append("key.revoke", params={"key_id": key_id, "reason": reason}, justification=justification)
+
+    # -------------------------------------------------------------- evidence
+
+    def ingest(self, path: Path | str, method: str = "local_import", source_url: str | None = None,
+               justification: str = "") -> dict[str, Any]:
+        path = Path(path)
+        stored = self.vault.put_file(path)
+        params: dict[str, Any] = {"method": method, "original_name": path.name,
+                                  "size_bytes": stored.size_bytes, "sha3_256": stored.sha3_256}
+        if source_url is not None:
+            params["source_url"] = source_url
+        with self._undo_if_unlogged(stored):
+            return self._append("ingest", params=params, outputs=[{"sha256": stored.sha256, "role": "original"}],
+                                justification=justification)
+
+    def derive(self, parents: list[str], data: bytes, tool: dict[str, Any], role: str,
+               justification: str = "") -> dict[str, Any]:
+        for sha in parents:
+            self._verified(sha, "derive")
+        stored = self.vault.put_bytes(data)
+        with self._undo_if_unlogged(stored):
+            return self._append("derive", inputs=[{"sha256": s, "role": "parent"} for s in parents],
+                                outputs=[{"sha256": stored.sha256, "role": role}], tool=tool,
+                                justification=justification)
+
+    @contextmanager
+    def _undo_if_unlogged(self, stored: StoredObject) -> Iterator[None]:
+        """Remove a newly stored object if its acquisition could not be logged,
+        so the vault never holds an object the ledger does not account for."""
+        try:
+            yield
+        except BaseException:
+            if not stored.already_present and self.vault.exists(stored.sha256):
+                self.vault.remove(stored.sha256)
+            raise
+
+    def read_for_analysis(self, sha256: str, purpose: str) -> bytes:
+        """Return an object's bytes after verifying its hash, and log the access."""
+        data = self._verified(sha256, "read")
+        self._append("view", inputs=[{"sha256": sha256, "role": "viewed"}], params={"purpose": purpose})
+        return data
+
+    def _verified(self, sha256: str, action: str) -> bytes:
+        status = self.object_status(sha256)
+        if status != "live":
+            raise CaseError(f"{action} refused: object {sha256} is {status}")
+        try:
+            return self.vault.read_verified(sha256)
+        except IntegrityError as exc:
+            self.record_incident("integrity_failure", f"{action} refused: {exc}")
+            raise
+
+    def object_status(self, sha256: str) -> str:
+        """'live', 'tombstoned' or 'unknown', according to the ledger (not the vault)."""
+        status = "unknown"
+        for ev in self.store.events():
+            if ev["type"] in ("ingest", "derive") and any(o["sha256"] == sha256 for o in ev["outputs"]):
+                status = "live"
+            elif ev["type"] == "tombstone" and any(i["sha256"] == sha256 for i in ev["inputs"]):
+                status = "tombstoned"
+        return status
+
+    def tombstone(self, sha256: str, justification: str, authorised_by: str) -> dict[str, Any]:
+        """Record the removal of an object, then remove it. The hash stays in the ledger."""
+        status = self.object_status(sha256)
+        if status != "live":
+            raise CaseError(f"object {sha256} is {status}, so it cannot be tombstoned")
+        event = self._append("tombstone", inputs=[{"sha256": sha256, "role": "removed"}],
+                             params={"authorised_by": authorised_by}, justification=justification)
+        self.vault.remove(sha256)
+        return event
+
+    # ------------------------------------------------------------ records
+
+    def change_config(self, key: str, old_value: Any, new_value: Any, justification: str) -> dict[str, Any]:
+        return self._append("config.change", params={"key": key, "old_value": old_value, "new_value": new_value},
+                            justification=justification)
+
+    def record_incident(self, kind: str, detail: str) -> dict[str, Any]:
+        return self._append("incident", params={"kind": kind, "detail": detail})
+
+    def note(self, text: str) -> dict[str, Any]:
+        return self._append("note", params={"text": text})
+
+    # ---------------------------------------------------- checkpoints and anchors
+
+    def checkpoint(self) -> dict[str, Any]:
+        return self._append("checkpoint", params={"tree_size": _CHECKPOINT_SIZE, "root": _CHECKPOINT_ROOT})
+
+    def latest_checkpoint(self) -> dict[str, Any] | None:
+        latest = None
+        for ev in self.store.events():
+            if ev["type"] == "checkpoint":
+                latest = ev
+        return latest
+
+    def anchor(self, provider: AnchorProvider, checkpoint: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Time-stamp a checkpoint (a new one by default). Failures are recorded, not hidden."""
+        checkpoint = checkpoint or self.checkpoint()
+        size, root = checkpoint["params"]["tree_size"], checkpoint["params"]["root"]
+        params: dict[str, Any] = {"checkpoint_seq": checkpoint["seq"], "root": root, "provider": provider.name}
+        try:
+            token = provider.timestamp(anchor_message(self.case_id, size, root))
+        except (AnchorError, OSError, ValueError) as exc:
+            params.update(status="failed", error=str(exc)[:4000])
+        else:
+            params.update(status="ok", token_b64=base64.b64encode(token).decode("ascii"))
+        return self._append("anchor", params=params)
+
+    # --------------------------------------------------------------- checking
+
+    def verify(self, **kwargs: Any) -> Report:
+        return verify_case(self.case_dir, **kwargs)
+
+
+# Placeholders replaced inside the write transaction, so the checkpoint covers
+# exactly the events that precede it even if another writer appended first.
+_CHECKPOINT_SIZE = object()
+_CHECKPOINT_ROOT = object()
+
+
+def _resolve(params: dict[str, Any] | None, seq: int, store: LedgerStore) -> dict[str, Any]:
+    params = dict(params or {})
+    if params.get("tree_size") is _CHECKPOINT_SIZE:
+        hashes = store.hashes(limit=seq)
+        if len(hashes) != seq:
+            raise LedgerError("ledger is not contiguous")
+        params["tree_size"] = seq
+        params["root"] = tree_hash([bytes.fromhex(h) for h in hashes]).hex()
+    return params

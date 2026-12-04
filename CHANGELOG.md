@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0 (Phase 1: evidence vault, audit ledger, standalone verifier)
+
+- Content-addressed, write-once evidence vault with SHA-256 and SHA3-256 digests, read-only objects, verified reads and tombstoning.
+- Append-only ledger: SQLite with UPDATE/DELETE triggers plus a JSON Lines mirror, RFC 8785 canonical hashing (float-free subset), hash chaining, Ed25519 signatures with domain separation, key introduction and revocation, RFC 9162 Merkle checkpoints and RFC 3161 anchoring (optional `anchor` extra).
+- Standalone verifier package (`geoworkosint_verifier`, command `geoworkosint-verify`) that does not import the application, with text and JSON reports, external witnesses and trusted time-stamping roots.
+- `Case.open` refuses to write to a case that fails verification unless explicitly allowed, and then records an incident first.
+- Findings while building Phase 1:
+  - The RFC 3161 client library hashes with SHA-512 by default; requests now set SHA-256 explicitly and the verifier accepts either.
+  - A time-stamp token whose signature was not checked against a trusted root was being counted as an anchor; it now raises a warning and is not counted.
+  - A note event was committed to the database even when the mirror was damaged; the ledger now refuses to write while the mirror is damaged or ahead.
+  - A failed ingest could leave an object in the vault that no event accounted for; the object is now removed again.
+  - Reading a tombstoned object was reported as an integrity failure; it is now refused with an accurate reason.
+  - A test assumption was wrong: an inclusion proof can be valid for more than one tree size. The checkpoint, which is signed and states the size, is what binds it.
+
 ## 0.1.0 (Phase 0: specification and governance)
 
 - JSON Schemas (draft 2020-12) for ledger events, evidence items, derivatives, extraction runs, metadata assertions, observations, constraints, model runs, claims and reviews, with valid examples and 28 deliberately invalid mutation cases.

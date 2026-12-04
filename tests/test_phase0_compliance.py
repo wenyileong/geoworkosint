@@ -109,8 +109,7 @@ def test_detects_verified_requirement_without_existing_test(repo):
 
 def test_detects_verified_requirement_with_pending_feature(repo):
     """Covers: T-GOV-002"""
-    edit(repo / "compliance/rtm.csv", "VAULT-01;VAULT-03,T-VAULT-001;T-VAULT-002,Planned",
-         "VAULT-01;VAULT-03,T-GOV-001,Verified")
+    edit(repo / "compliance/rtm.csv", "DP-01;VAULT-07,,Planned", "DP-01;VAULT-07,T-GOV-001,Verified")
     r = compliance.Report(); compliance.check_traceability(repo, r)
     assert "rtm-feature-pending" in codes(r)
 
@@ -124,8 +123,8 @@ def test_detects_orphan_test_id(repo):
 
 def test_requires_tests_for_next_phase_requirements(repo):
     """Covers: T-GOV-002"""
-    edit(repo / "compliance/rtm.csv", "VAULT-04,T-VAULT-004,Planned", "VAULT-04,,Planned")
-    r = compliance.Report(); compliance.check_traceability(repo, r, current_phase=0)
+    edit(repo / "compliance/rtm.csv", "ACQ-01;EXTRACT-01,T-ACQ-001;T-EXTRACT-001,Planned", "ACQ-01;EXTRACT-01,,Planned")
+    r = compliance.Report(); compliance.check_traceability(repo, r, current_phase=1)
     assert "rtm-no-test" in codes(r)
 
 

@@ -9,8 +9,9 @@ The full design is in [`docs/build-plan.md`](docs/build-plan.md). Development an
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Specification and governance: schemas, requirements traceability, licence policy, threat model, method cards | Complete (0.1.0) |
-| 1 | Evidence vault, audit ledger, standalone verifier | Next |
-| 2 to 10 | Metadata extraction, geometry, inference, media, acoustic, Doppler, reporting, hardening, external validation | Planned |
+| 1 | Evidence vault, audit ledger, standalone verifier | Complete (0.2.0) |
+| 2 | Acquisition and metadata extraction | Next |
+| 3 to 10 | Geometry, inference, media, acoustic, Doppler, reporting, hardening, external validation | Planned |
 
 ## Repository layout
 
@@ -33,6 +34,28 @@ python -m geoworkosint.compliance .
 ```
 
 The compliance checker must report zero errors before any commit. It cross-checks the requirements traceability matrix, the feature list, the threat model, the method cards, the licence register, `pyproject.toml`, the schemas and the test suite against each other.
+
+## Using the ledger (Phase 1)
+
+```python
+from geoworkosint.case import Case
+from geoworkosint.keys import Signer
+
+signer = Signer.generate("u_investigator")
+signer.save("investigator-key.pem", "a long passphrase")   # keep outside the case folder
+
+case = Case.create("cases/example", "Example case", signer, "Investigator name")
+event = case.ingest("photo.jpg", justification="Received from source")
+sha = event["outputs"][0]["sha256"]
+data = case.read_for_analysis(sha, "measure shadow")       # hash re-checked, access logged
+case.anchor(RFC3161Provider("https://your-tsa.example"))   # from geoworkosint.anchor
+```
+
+Verify a case independently (exit status 0 pass, 2 warnings, 1 failure):
+
+```
+python -m geoworkosint_verifier cases/example --tsa-root tsa-root.pem --witness 120:<root>
+```
 
 ## Design rules in brief
 

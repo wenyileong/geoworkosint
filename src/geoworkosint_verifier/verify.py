@@ -1,0 +1,560 @@
+"""Standalone verification of a geoworkosint case directory.
+
+This module depends only on the Python standard library, ``cryptography`` and,
+for time-stamp tokens, the optional ``rfc3161-client``. It never imports the
+main application, so a third party can check a case without trusting it.
+
+Usage::
+
+    python -m geoworkosint_verifier CASE_DIR [--witness SIZE:ROOT] [--tsa-root PEM] [--json OUT]
+
+Exit status: 0 passed, 2 passed with warnings, 1 failed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import sqlite3
+import sys
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .canonical import CanonicalisationError, canonicalize
+from .events import (
+    EVENT_FIELDS,
+    EVENT_TYPES,
+    GENESIS_PREV_HASH,
+    HEX64,
+    HEX128,
+    KEY_ID,
+    LEDGER_DB,
+    LEDGER_JSONL,
+    SCHEMA_TAG,
+    VAULT_OBJECTS,
+    StrictJSONError,
+    anchor_message,
+    compute_event_hash,
+    key_id_for,
+    object_relpath,
+    signing_message,
+    strict_loads,
+    verify_signature,
+)
+from .merkle import tree_hash
+
+PASS, INFO, WARN, FAIL = "PASS", "INFO", "WARN", "FAIL"
+_ORDER = {PASS: 0, INFO: 0, WARN: 1, FAIL: 2}
+
+
+@dataclass
+class Finding:
+    level: str
+    code: str
+    message: str
+    seq: int | None = None
+
+
+@dataclass
+class Report:
+    case_dir: str
+    verifier_version: str = __version__
+    findings: list[Finding] = field(default_factory=list)
+    facts: dict[str, Any] = field(default_factory=dict)
+
+    def add(self, level: str, code: str, message: str, seq: int | None = None) -> None:
+        self.findings.append(Finding(level, code, message, seq))
+
+    @property
+    def outcome(self) -> str:
+        worst = max((_ORDER[f.level] for f in self.findings), default=0)
+        return {0: PASS, 1: WARN, 2: FAIL}[worst]
+
+    def codes(self, level: str | None = None) -> set[str]:
+        return {f.code for f in self.findings if level is None or f.level == level}
+
+    def to_json(self) -> str:
+        data = asdict(self)
+        data["outcome"] = self.outcome
+        return json.dumps(data, indent=2, ensure_ascii=False)
+
+    def to_text(self) -> str:
+        lines = [
+            f"geoworkosint verifier {self.verifier_version}",
+            f"Case directory: {self.case_dir}",
+            f"Outcome: {self.outcome}",
+            "",
+            "Facts:",
+        ]
+        for k, v in self.facts.items():
+            lines.append(f"  {k}: {v}")
+        lines.append("")
+        lines.append("Findings:")
+        if not self.findings:
+            lines.append("  none")
+        for f in self.findings:
+            where = f" (event {f.seq})" if f.seq is not None else ""
+            lines.append(f"  [{f.level}] {f.code}{where}: {f.message}")
+        lines.append("")
+        lines.append(
+            "Note: this report shows whether the recorded history is internally consistent, "
+            "correctly signed and matches the stored objects. It does not show that the actions "
+            "recorded were correct or complete. Events after the last externally anchored or "
+            "witnessed checkpoint could have been truncated without detection."
+        )
+        return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------- loading
+
+def _parse_line(text: str, where: str, report: Report) -> dict[str, Any] | None:
+    try:
+        obj = strict_loads(text)
+    except (StrictJSONError, ValueError) as exc:
+        report.add(FAIL, "unparseable", f"{where}: {exc}")
+        return None
+    if not isinstance(obj, dict):
+        report.add(FAIL, "unparseable", f"{where}: not a JSON object")
+        return None
+    try:
+        canonical = canonicalize(obj).decode("utf-8")
+    except CanonicalisationError as exc:
+        report.add(FAIL, "not-canonical", f"{where}: {exc}")
+        return None
+    if canonical != text:
+        report.add(FAIL, "not-canonical", f"{where}: stored form is not canonical (edited outside the application?)")
+    return obj
+
+
+def load_sqlite(path: Path, report: Report) -> list[dict[str, Any]] | None:
+    if not path.is_file():
+        return None
+    uri = path.resolve().as_uri() + "?mode=ro"
+    try:
+        con = sqlite3.connect(uri, uri=True)
+        try:
+            rows = con.execute("SELECT seq, event_hash, body FROM events ORDER BY seq").fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        report.add(FAIL, "store-unreadable", f"ledger database cannot be read: {exc}")
+        return []
+    events = []
+    for seq, ev_hash, body in rows:
+        obj = _parse_line(body, f"database row seq={seq}", report)
+        if obj is None:
+            events.append({})
+            continue
+        if obj.get("seq") != seq or obj.get("event_hash") != ev_hash:
+            report.add(FAIL, "store-index-mismatch", "database index columns disagree with the stored event", seq)
+        events.append(obj)
+    return events
+
+
+def load_jsonl(path: Path, report: Report) -> list[dict[str, Any]] | None:
+    if not path.is_file():
+        return None
+    data = path.read_bytes()
+    if data and not data.endswith(b"\n"):
+        report.add(FAIL, "mirror-partial-line", "JSON Lines mirror ends with an incomplete line")
+    events = []
+    for n, raw in enumerate(data.split(b"\n")[:-1] if data.endswith(b"\n") else data.split(b"\n"), start=1):
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            report.add(FAIL, "unparseable", f"mirror line {n} is not valid UTF-8")
+            events.append({})
+            continue
+        obj = _parse_line(text, f"mirror line {n}", report)
+        events.append(obj if obj is not None else {})
+    return events
+
+
+# ------------------------------------------------------------------------- checking
+
+def _shape_ok(ev: dict[str, Any], i: int, report: Report) -> bool:
+    if set(ev) != EVENT_FIELDS:
+        missing = sorted(EVENT_FIELDS - set(ev))
+        extra = sorted(set(ev) - EVENT_FIELDS)
+        report.add(FAIL, "event-shape", f"fields missing {missing} or unexpected {extra}", i)
+        return False
+    problems = []
+    if ev["schema"] != SCHEMA_TAG:
+        problems.append("schema tag")
+    if type(ev["seq"]) is not int:
+        problems.append("seq")
+    if ev["type"] not in EVENT_TYPES:
+        problems.append("type")
+    for name in ("prev_hash", "event_hash"):
+        if not isinstance(ev[name], str) or not HEX64.match(ev[name]):
+            problems.append(name)
+    if not isinstance(ev["signature"], str) or not HEX128.match(ev["signature"]):
+        problems.append("signature")
+    actor = ev["actor"]
+    if not (isinstance(actor, dict) and set(actor) == {"user_id", "key_id"}
+            and isinstance(actor["user_id"], str) and isinstance(actor["key_id"], str)
+            and KEY_ID.match(actor["key_id"])):
+        problems.append("actor")
+    if not isinstance(ev["params"], dict):
+        problems.append("params")
+    for name in ("inputs", "outputs"):
+        refs = ev[name]
+        if not isinstance(refs, list) or not all(
+            isinstance(r, dict) and set(r) == {"sha256", "role"} and isinstance(r["sha256"], str)
+            and HEX64.match(r["sha256"]) and isinstance(r["role"], str) for r in refs
+        ):
+            problems.append(name)
+    if not isinstance(ev["time_utc"], str) or _parse_time(ev["time_utc"]) is None:
+        problems.append("time_utc")
+    if problems:
+        report.add(FAIL, "event-shape", f"malformed fields: {', '.join(problems)}", i)
+        return False
+    return True
+
+
+def _parse_time(value: str) -> datetime | None:
+    if len(value) != 24 or not value.endswith("Z"):
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+@dataclass
+class _Key:
+    user_id: str
+    from_seq: int
+    revoked_at: int | None = None
+
+
+def _check_anchor_token(params: dict[str, Any], message: bytes, tsa_roots: list[Any], seq: int, report: Report) -> bool:
+    """Return True only if the token covers ``message`` and its signature verifies against ``tsa_roots``."""
+    try:
+        import rfc3161_client
+    except ImportError:
+        report.add(WARN, "anchor-unchecked", "rfc3161-client is not installed, so the time-stamp token was not checked", seq)
+        return False
+    try:
+        raw = base64.b64decode(params["token_b64"], validate=True)
+        response = rfc3161_client.decode_timestamp_response(raw)
+    except Exception as exc:  # malformed base64 or DER
+        report.add(FAIL, "anchor-token", f"time-stamp token cannot be decoded: {exc}", seq)
+        return False
+    if int(response.status) not in (0, 1):
+        report.add(FAIL, "anchor-token", f"time-stamp authority did not grant the request (status {int(response.status)})", seq)
+        return False
+    imprint = response.tst_info.message_imprint
+    if imprint.message not in (hashlib.sha256(message).digest(), hashlib.sha512(message).digest()):
+        report.add(FAIL, "anchor-imprint", "time-stamp token covers different data from this checkpoint", seq)
+        return False
+    gen_time = response.tst_info.gen_time
+    if tsa_roots:
+        try:
+            builder = rfc3161_client.VerifierBuilder()
+            for root in tsa_roots:
+                builder = builder.add_root_certificate(root)
+            builder.build().verify_message(response, message)
+        except Exception as exc:
+            report.add(FAIL, "anchor-signature", f"time-stamp token signature does not verify against the supplied roots: {exc}", seq)
+            return False
+        report.add(INFO, "anchor-verified", f"checkpoint time-stamped at {gen_time.isoformat()} and signature verified", seq)
+        return True
+    report.add(WARN, "anchor-signature-unchecked",
+               f"token covers this checkpoint (stamped {gen_time.isoformat()}), but no trusted TSA root was supplied, "
+               "so its signature was not verified and the checkpoint is not counted as anchored", seq)
+    return False
+
+
+def verify_events(events: list[dict[str, Any]], report: Report, tsa_roots: list[Any] | None = None) -> dict[str, Any]:
+    """Check chain, signatures, keys, object references, checkpoints and anchors."""
+    tsa_roots = tsa_roots or []
+    keys: dict[str, _Key] = {}
+    hashes: list[str] = []          # recomputed hashes, used for chaining and checkpoints
+    created: dict[str, dict[str, Any]] = {}
+    tombstoned: dict[str, int] = {}
+    checkpoints: dict[int, str] = {}
+    anchored_size = 0
+    case_id = None
+    event_ids: set[str] = set()
+    last_time: datetime | None = None
+    chain_ok = True
+
+    for i, ev in enumerate(events):
+        if not ev or not _shape_ok(ev, i, report):
+            chain_ok = False
+            hashes.append("")
+            continue
+        seq = ev["seq"]
+        if seq != i:
+            report.add(FAIL, "seq-gap", f"expected sequence number {i}, found {seq}", i)
+            chain_ok = False
+        if case_id is None:
+            case_id = ev["case_id"]
+        elif ev["case_id"] != case_id:
+            report.add(FAIL, "case-mismatch", f"event belongs to case {ev['case_id']}", i)
+        if ev["event_id"] in event_ids:
+            report.add(FAIL, "duplicate-event-id", f"event_id {ev['event_id']} repeats", i)
+        event_ids.add(ev["event_id"])
+
+        expected_prev = GENESIS_PREV_HASH if i == 0 else hashes[i - 1]
+        if ev["prev_hash"] != expected_prev:
+            report.add(FAIL, "chain-break", "prev_hash does not match the previous event's hash", i)
+            chain_ok = False
+        try:
+            recomputed = compute_event_hash(ev)
+        except CanonicalisationError as exc:
+            report.add(FAIL, "not-canonical", str(exc), i)
+            hashes.append("")
+            chain_ok = False
+            continue
+        hashes.append(recomputed)
+        if recomputed != ev["event_hash"]:
+            report.add(FAIL, "hash-mismatch", "event content does not match its recorded hash (altered after writing)", i)
+            chain_ok = False
+
+        t = _parse_time(ev["time_utc"])
+        if last_time is not None and t is not None and t < last_time:
+            report.add(WARN, "clock-backwards", f"time {ev['time_utc']} is earlier than the previous event", i)
+        last_time = t if t is not None else last_time
+
+        etype, params, actor = ev["type"], ev["params"], ev["actor"]
+
+        # --- signer and key registry
+        if i == 0:
+            if etype != "case.create":
+                report.add(FAIL, "genesis", "the first event must be case.create", i)
+            elif not isinstance(params.get("public_key"), str) or key_id_for(params["public_key"]) != actor["key_id"]:
+                report.add(FAIL, "genesis", "case.create must be signed by the key it introduces", i)
+            elif params.get("user_id") != actor["user_id"]:
+                report.add(FAIL, "genesis", "case.create user_id differs from the actor", i)
+            else:
+                keys[actor["key_id"]] = _Key(actor["user_id"], 0)
+        elif etype == "case.create":
+            report.add(FAIL, "genesis", "case.create may only appear as the first event", i)
+
+        signer = keys.get(actor["key_id"])
+        if signer is None:
+            report.add(FAIL, "unknown-key", f"signing key {actor['key_id']} was never introduced", i)
+        else:
+            if signer.from_seq > i or (signer.revoked_at is not None and i > signer.revoked_at):
+                report.add(FAIL, "key-inactive", f"signing key was not active at this event", i)
+            if signer.user_id != actor["user_id"]:
+                report.add(FAIL, "actor-mismatch", f"key belongs to {signer.user_id}, not {actor['user_id']}", i)
+            if not verify_signature(actor["key_id"].split(":", 1)[1], signing_message(recomputed), ev["signature"]):
+                report.add(FAIL, "bad-signature", "signature does not verify", i)
+
+        if etype == "key.create":
+            pk = params.get("public_key")
+            if not isinstance(pk, str) or not HEX64.match(pk):
+                report.add(FAIL, "key-create", "malformed public key", i)
+            elif key_id_for(pk) in keys:
+                report.add(FAIL, "key-create", "key was already introduced (keys cannot be reintroduced)", i)
+            elif not isinstance(params.get("user_id"), str):
+                report.add(FAIL, "key-create", "missing user_id", i)
+            else:
+                keys[key_id_for(pk)] = _Key(params["user_id"], i + 1)
+        elif etype == "key.revoke":
+            target = keys.get(params.get("key_id"))
+            if target is None:
+                report.add(FAIL, "key-revoke", "revoked key was never introduced", i)
+            elif target.revoked_at is not None:
+                report.add(FAIL, "key-revoke", "key was already revoked", i)
+            else:
+                target.revoked_at = i
+
+        # --- object references
+        def live(sha: str) -> bool:
+            return sha in created and sha not in tombstoned
+
+        if etype in ("ingest", "derive"):
+            if not ev["outputs"]:
+                report.add(FAIL, "no-output", f"{etype} event records no output", i)
+            for ref in ev["outputs"]:
+                created.setdefault(ref["sha256"], {"seq": i, "params": params if etype == "ingest" else None})
+                if ref["sha256"] in tombstoned:
+                    report.add(WARN, "recreated", "object re-acquired after it was tombstoned", i)
+                    tombstoned.pop(ref["sha256"])
+        if etype in ("derive", "view", "tombstone"):
+            if not ev["inputs"]:
+                report.add(FAIL, "no-input", f"{etype} event names no input", i)
+            for ref in ev["inputs"]:
+                if not live(ref["sha256"]):
+                    report.add(FAIL, "dangling-ref", f"{etype} refers to object {ref['sha256'][:12]}... which is not live", i)
+        if etype == "tombstone":
+            for ref in ev["inputs"]:
+                tombstoned[ref["sha256"]] = i
+
+        # --- checkpoints and anchors
+        if etype == "checkpoint":
+            size, root = params.get("tree_size"), params.get("root")
+            if size != i:
+                report.add(FAIL, "checkpoint-size", f"checkpoint at event {i} must cover exactly {i} events, claims {size}", i)
+            elif "" in hashes[:i] or tree_hash([bytes.fromhex(h) for h in hashes[:i]]).hex() != root:
+                report.add(FAIL, "checkpoint-root", "checkpoint root does not match the preceding events", i)
+            else:
+                checkpoints[i] = root
+        elif etype == "anchor":
+            cp_seq, root = params.get("checkpoint_seq"), params.get("root")
+            if cp_seq not in checkpoints or checkpoints[cp_seq] != root:
+                report.add(FAIL, "anchor-target", "anchor does not refer to a valid earlier checkpoint", i)
+            elif params.get("status") == "failed":
+                report.add(WARN, "anchor-failed", f"anchoring of checkpoint {cp_seq} failed: {params.get('error', '')}", i)
+            elif params.get("status") == "ok" and isinstance(params.get("token_b64"), str):
+                if _check_anchor_token(params, anchor_message(case_id, cp_seq, root), tsa_roots, i, report):
+                    anchored_size = max(anchored_size, cp_seq)
+            else:
+                report.add(FAIL, "anchor-shape", "anchor has neither a token nor a failure status", i)
+
+    active = [k for k, v in keys.items() if v.revoked_at is None]
+    report.facts.update(
+        {
+            "case_id": case_id,
+            "events": len(events),
+            "genesis_key": events[0].get("actor", {}).get("key_id") if events and events[0] else None,
+            "keys_introduced": len(keys),
+            "keys_active": len(active),
+            "checkpoints": len(checkpoints),
+            "anchored_events": anchored_size,
+            "unanchored_events": len(events) - anchored_size,
+            "objects_created": len(created),
+            "objects_tombstoned": len(tombstoned),
+        }
+    )
+    if events and not active:
+        report.add(INFO, "no-active-key", "every key has been revoked; the case can no longer be extended")
+    if events:
+        report.add(INFO, "unanchored-tail",
+                   f"{len(events) - anchored_size} event(s) after the last verified anchor are protected only by the hash chain and signatures")
+    return {
+        "hashes": hashes,
+        "created": created,
+        "tombstoned": tombstoned,
+        "chain_ok": chain_ok,
+        "case_id": case_id,
+        "keys": {k: {"user_id": v.user_id, "from_seq": v.from_seq, "revoked_at": v.revoked_at} for k, v in keys.items()},
+    }
+
+
+def _file_sha256(path: Path) -> tuple[str, str, int]:
+    h, h3, size = hashlib.sha256(), hashlib.sha3_256(), 0
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+            h3.update(chunk)
+            size += len(chunk)
+    return h.hexdigest(), h3.hexdigest(), size
+
+
+def verify_vault(case_dir: Path, state: dict[str, Any], report: Report) -> None:
+    created, tombstoned = state["created"], state["tombstoned"]
+    referenced = set(created)
+    for sha, info in sorted(created.items()):
+        path = case_dir.joinpath(*object_relpath(sha))
+        if sha in tombstoned:
+            if path.exists():
+                report.add(WARN, "tombstone-not-applied", f"object {sha[:12]}... was tombstoned but is still present", tombstoned[sha])
+            continue
+        if not path.is_file():
+            report.add(FAIL, "object-missing", f"object {sha[:12]}... is missing from the vault", info["seq"])
+            continue
+        actual, actual3, size = _file_sha256(path)
+        if actual != sha:
+            report.add(FAIL, "object-altered", f"object {sha[:12]}... no longer matches its hash", info["seq"])
+            continue
+        params = info["params"]
+        if params is not None:
+            if params.get("size_bytes") != size:
+                report.add(FAIL, "object-size", f"object {sha[:12]}... size differs from the ingest record", info["seq"])
+            if params.get("sha3_256") not in (None, actual3):
+                report.add(FAIL, "object-sha3", f"object {sha[:12]}... SHA3-256 differs from the ingest record", info["seq"])
+    root = case_dir.joinpath(*VAULT_OBJECTS)
+    if root.is_dir():
+        for path in sorted(p for p in root.rglob("*") if p.is_file()):
+            name = path.name
+            if not HEX64.match(name) or path.relative_to(case_dir).parts != object_relpath(name):
+                report.add(WARN, "vault-stray-file", f"unexpected file in vault: {path.relative_to(case_dir)}")
+            elif name not in referenced:
+                report.add(WARN, "vault-unlogged-object", f"object {name[:12]}... is in the vault but no event records its acquisition")
+
+
+def verify_witnesses(hashes: list[str], witnesses: list[tuple[int, str]], report: Report) -> None:
+    """Check the log against checkpoint roots held outside the case directory."""
+    for size, root in witnesses:
+        if size > len(hashes):
+            report.add(FAIL, "witness-truncated", f"external witness covers {size} events but the log has only {len(hashes)} (truncated?)")
+        elif "" in hashes[:size] or tree_hash([bytes.fromhex(h) for h in hashes[:size]]).hex() != root:
+            report.add(FAIL, "witness-mismatch", f"the first {size} events do not match the external witness root (history rewritten?)")
+        else:
+            report.add(INFO, "witness-ok", f"the first {size} events match the external witness")
+
+
+def verify_case(case_dir: Path | str, witnesses: list[tuple[int, str]] | None = None,
+                tsa_roots: list[Any] | None = None) -> Report:
+    case_dir = Path(case_dir)
+    report = Report(str(case_dir))
+    db_events = load_sqlite(case_dir.joinpath(*LEDGER_DB), report)
+    jl_events = load_jsonl(case_dir.joinpath(*LEDGER_JSONL), report)
+    if db_events is None and jl_events is None:
+        report.add(FAIL, "no-ledger", "no ledger database or mirror found")
+        return report
+    if db_events is None:
+        report.add(WARN, "no-database", "ledger database missing; verifying the JSON Lines mirror only")
+    if jl_events is None:
+        report.add(WARN, "no-mirror", "JSON Lines mirror missing; verifying the database only")
+    primary = db_events if db_events is not None else jl_events
+    assert primary is not None
+    if not primary:
+        report.add(FAIL, "empty-ledger", "the ledger contains no events")
+        return report
+
+    if db_events is not None and jl_events is not None:
+        common = min(len(db_events), len(jl_events))
+        for i in range(common):
+            if db_events[i] != jl_events[i]:
+                report.add(FAIL, "mirror-divergence", "database and mirror disagree", i)
+        if len(jl_events) < len(db_events):
+            report.add(WARN, "mirror-behind", f"mirror lacks the last {len(db_events) - len(jl_events)} event(s) held in the database")
+        elif len(jl_events) > len(db_events):
+            report.add(FAIL, "mirror-ahead", f"mirror holds {len(jl_events) - len(db_events)} event(s) absent from the database")
+
+    state = verify_events(primary, report, tsa_roots)
+    verify_vault(case_dir, state, report)
+    if witnesses:
+        verify_witnesses(state["hashes"], witnesses, report)
+    if not any(f.level == FAIL for f in report.findings):
+        report.add(PASS, "ok", "hash chain, signatures, checkpoints and stored objects are consistent")
+    return report
+
+
+def _parse_witness(value: str) -> tuple[int, str]:
+    size, _, root = value.partition(":")
+    if not size.isdigit() or not HEX64.match(root):
+        raise argparse.ArgumentTypeError("witness must be SIZE:ROOT with a 64-hex-digit root")
+    return int(size), root
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="geoworkosint-verify", description=__doc__.split("\n\n")[0])
+    parser.add_argument("case_dir")
+    parser.add_argument("--witness", action="append", type=_parse_witness, default=[],
+                        help="externally held checkpoint as SIZE:ROOT (repeatable)")
+    parser.add_argument("--tsa-root", action="append", default=[], help="PEM file of a trusted time-stamping root (repeatable)")
+    parser.add_argument("--json", help="also write the report as JSON to this path")
+    args = parser.parse_args(argv)
+    roots = []
+    if args.tsa_root:
+        from cryptography import x509
+
+        for path in args.tsa_root:
+            roots.append(x509.load_pem_x509_certificate(Path(path).read_bytes()))
+    report = verify_case(args.case_dir, args.witness, roots)
+    print(report.to_text())
+    if args.json:
+        Path(args.json).write_text(report.to_json(), encoding="utf-8")
+    return {PASS: 0, WARN: 2, FAIL: 1}[report.outcome]

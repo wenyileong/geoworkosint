@@ -1,17 +1,17 @@
 req_id,framework_id,source_ref,requirement,feature_ids,test_ids,status,notes
-R-001,F2,Preservation,Original material must not be altered after acquisition,VAULT-01;VAULT-03,T-VAULT-001;T-VAULT-002,Planned,
-R-002,F2,Acquisition,The integrity of acquired material must be demonstrable by a cryptographic digest recorded at acquisition,VAULT-01;VAULT-02,T-VAULT-003,Planned,
-R-003,F2,Preservation,Integrity must be re-checked before material is relied upon,VAULT-04,T-VAULT-004,Planned,
-R-004,F1,Preservation,Every handling step must be documented so that a chain of custody can be shown,LEDGER-02;LEDGER-07,T-LEDGER-001;T-LEDGER-002,Planned,
-R-005,F1,Preservation,Alteration of the record of handling must be detectable,LEDGER-01;LEDGER-02;LEDGER-04;LEDGER-08,T-LEDGER-003;T-LEDGER-004;T-LEDGER-005;T-LEDGER-013,Planned,
-R-006,F1,Preservation,Each recorded step must be attributable to an identified person,LEDGER-03;LEDGER-09,T-LEDGER-006;T-LEDGER-007,Planned,
-R-007,F9,Time-stamp tokens,The existence of the record at a point in time must be attestable by an independent party,LEDGER-05;LEDGER-05B,T-LEDGER-008,Planned,OpenTimestamps part planned for Phase 9
-R-008,F9,Time-stamp tokens,Failures of independent time attestation must be visible rather than silent,LEDGER-06,T-LEDGER-009,Planned,
-R-009,F10,Transparency log,The record must be verifiable by a third party without trusting the application,LEDGER-10,T-VERIFY-001;T-VERIFY-002,Planned,Design follows the SCITT pattern of signed statements and receipts
-R-010,F13,Merkle tree,Checkpoint roots must follow a published Merkle hashing scheme so that inclusion can be proved,LEDGER-04,T-LEDGER-010,Planned,
-R-011,F12,Canonicalisation,Identical record content must always produce identical hashes,LEDGER-01,T-LEDGER-011,Planned,
+R-001,F2,Preservation,Original material must not be altered after acquisition,VAULT-01;VAULT-03,T-VAULT-001;T-VAULT-002,Implemented,
+R-002,F2,Acquisition,The integrity of acquired material must be demonstrable by a cryptographic digest recorded at acquisition,VAULT-01;VAULT-02,T-VAULT-003,Implemented,
+R-003,F2,Preservation,Integrity must be re-checked before material is relied upon,VAULT-04,T-VAULT-004,Implemented,
+R-004,F1,Preservation,Every handling step must be documented so that a chain of custody can be shown,LEDGER-02;LEDGER-07,T-LEDGER-001;T-LEDGER-002,Implemented,
+R-005,F1,Preservation,Alteration of the record of handling must be detectable,LEDGER-01;LEDGER-02;LEDGER-04;LEDGER-08,T-LEDGER-003;T-LEDGER-004;T-LEDGER-005;T-LEDGER-013,Implemented,
+R-006,F1,Preservation,Each recorded step must be attributable to an identified person,LEDGER-03;LEDGER-09,T-LEDGER-006;T-LEDGER-007,Implemented,
+R-007,F9,Time-stamp tokens,The existence of the record at a point in time must be attestable by an independent party,LEDGER-05,T-LEDGER-008,Implemented,
+R-008,F9,Time-stamp tokens,Failures of independent time attestation must be visible rather than silent,LEDGER-06,T-LEDGER-009,Implemented,
+R-009,F10,Transparency log,The record must be verifiable by a third party without trusting the application,LEDGER-10,T-VERIFY-001;T-VERIFY-002,Implemented,Design follows the SCITT pattern of signed statements and receipts
+R-010,F13,Merkle tree,Checkpoint roots must follow a published Merkle hashing scheme so that inclusion can be proved,LEDGER-04,T-LEDGER-010,Implemented,
+R-011,F12,Canonicalisation,Identical record content must always produce identical hashes,LEDGER-01,T-LEDGER-011,Implemented,
 R-012,F5,Retention of unused material,Rejected and unused material must be retained and listed for disclosure,VAULT-06;EXPORT-05,T-VAULT-005,Planned,Only the vault part is tested in Phase 1
-R-013,F5,Retention of unused material,Removal of material must be justified and recorded,VAULT-06,T-VAULT-006,Planned,
+R-013,F5,Retention of unused material,Removal of material must be justified and recorded,VAULT-06,T-VAULT-006,Implemented,
 R-014,F4,Validation,Each method must have documented validation evidence,GOV-04,T-GOV-004,Verified,
 R-015,F4,Quality records,Requirements must be traceable to features and tests,GOV-01,T-GOV-001;T-GOV-002,Verified,
 R-016,F3,Analysis and interpretation,Records used in analysis must have a defined and validated structure,GOV-05,T-GOV-005;T-GOV-006,Verified,
@@ -19,12 +19,13 @@ R-017,F4,Quality records,Third-party components and their licences must be recor
 R-018,F1,Digital security,Threats to the integrity and confidentiality of the investigation must be identified and mitigated,GOV-03,T-GOV-007,Verified,
 R-019,F4,Competence and governance,Development practice for software used in forensic work must be documented,GOV-06,T-GOV-008,Verified,
 R-020,F6,s 90A,Exports must document that the producing computer system was in ordinary use and in proper working order,EXPORT-04;LEDGER-07,T-LEDGER-012,Planned,Depends on incident and configuration events in the ledger
-R-021,F2,Acquisition,Acquisition must record the method tool version and parameters used,ACQ-01;EXTRACT-01,,Planned,
-R-022,F2,Acquisition,Derived material must be linked to its source and the transformation applied,VAULT-05;EXTRACT-02,T-VAULT-007,Planned,
-R-023,F11,Content credentials,Provenance manifests on ingested media must be read and their validation state recorded,EXTRACT-03,,Planned,
-R-024,F3,Analysis and interpretation,Embedded metadata must be recorded with its source and reliability rather than treated as fact,EXTRACT-03;EXTRACT-04,,Planned,
+R-021,F2,Acquisition,Acquisition must record the method tool version and parameters used,ACQ-01;EXTRACT-01,T-ACQ-001;T-EXTRACT-001,Planned,
+R-022,F2,Acquisition,Derived material must be linked to its source and the transformation applied,VAULT-05;EXTRACT-02,T-VAULT-007;T-EXTRACT-004,Planned,Vault part implemented in Phase 1
+R-023,F11,Content credentials,Provenance manifests on ingested media must be read and their validation state recorded,EXTRACT-03,T-EXTRACT-002,Planned,
+R-024,F3,Analysis and interpretation,Embedded metadata must be recorded with its source and reliability rather than treated as fact,EXTRACT-03;EXTRACT-04,T-EXTRACT-003,Planned,
 R-025,F4,Validation,Analytical results must state uncertainty and be reproducible,INFER-01;INFER-06,,Planned,
 R-026,F4,Review,Findings must be reviewed by a second competent person before being finalised,REVIEW-01,,Planned,
 R-027,F7,Export,Exports must carry metadata in a form a tribunal can ingest,EXPORT-01;REPORT-01,,Planned,
 R-028,F8,Data protection,Processing of personal data must have a recorded lawful basis retention limits and redaction,DP-01;VAULT-07,,Planned,
 R-029,F1,Investigator wellbeing,Graphic material must be shielded by default and access to it recorded,SAFE-01,,Planned,
+R-030,F9,Time-stamp tokens,Independent time attestation should not depend on a single authority,LEDGER-05B,,Planned,OpenTimestamps planned for Phase 9

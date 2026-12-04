@@ -4,5 +4,5 @@ The current build phase is recorded here so that the compliance checker can
 reject features marked as implemented ahead of their phase.
 """
 
-__version__ = "0.1.0"
-CURRENT_PHASE = 0
+__version__ = "0.2.0"
+CURRENT_PHASE = 1
