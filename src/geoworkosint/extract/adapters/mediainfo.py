@@ -59,7 +59,11 @@ class MediaInfoAdapter:
                         flags = [] if d[2] == "utc" else ["timezone_ambiguous"]
                         out.append(Partial("capture.datetime", d[0], f"{p}.Recorded_Date", raw_text(t["Recorded_Date"]),
                                            DEVICE, value_type=d[1], timezone_status=d[2], flags=flags))
-                loc = t.get("xyz") or (t.get("extra") or {}).get("location") or (t.get("extra") or {}).get("xyz")
+                extra = t.get("extra") or {}
+                loc = next((v for v in (t.get("xyz"), t.get("Recorded_Location"), t.get("Location"),
+                                        extra.get("location"), extra.get("xyz"),
+                                        extra.get("com_apple_quicktime_location_ISO6709"))
+                            if isinstance(v, str) and v.strip()), None)
                 if isinstance(loc, str):
                     out.append(Partial("capture.gps.location_iso6709", loc, f"{p}.location", loc, DEVICE))
                     parsed = parse_iso6709(loc)

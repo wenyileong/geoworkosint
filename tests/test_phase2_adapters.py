@@ -116,9 +116,11 @@ def test_ffprobe_recovers_known_video_metadata(case, tmp_path):
 def test_mediainfo_recovers_known_video_metadata(case, tmp_path):
     """Covers: T-EXTRACT-005"""
     sha = _ingest(case, tagged_mp4(tmp_path))
-    by = _values(extract(case, sha, MediaInfoAdapter()).assertions)
+    out = extract(case, sha, MediaInfoAdapter())
+    by = _values(out.assertions)
+    raw = case.vault.read_verified(out.raw_sha256).decode("utf-8", "replace")
     for key, expected in VIDEO_TRUTH.items():
-        assert expected in [a["value"] for a in by[key]], (key, by.get(key))
+        assert expected in [a["value"] for a in by.get(key, [])], (key, by.get(key), raw[:3000])
     assert by["media.encoded_datetime"][0]["timezone_status"] == "utc"
 
 
@@ -263,6 +265,8 @@ def test_tika_real_server(case, tmp_path):
     sha = _ingest(case, tagged_pdf(tmp_path))
     out = extract(case, sha, TikaAdapter())
     by = _values(out.assertions)
-    assert out.run["outcome"] == "ok"
+    raw = case.vault.read_verified(out.raw_sha256).decode("utf-8", "replace")
+    assert out.run["outcome"] == "ok", raw[:3000]
+    assert "document.title" in by, raw[:3000]
     assert by["document.title"][0]["value"] == "Synthetic memo"
     assert by["document.page_count"][0]["value"] == 2
