@@ -173,3 +173,24 @@ def utc_iso(text: str) -> str | None:
     """A timestamp known to be UTC -> 'YYYY-MM-DDTHH:MM:SS[.fff]Z'."""
     base = exif_datetime(text.replace(" UTC", ""))
     return f"{base}Z" if base else None
+
+
+def parse_hemisphere_pairs(text: str) -> list[tuple[str, str]]:
+    """Parse readable positions such as '3.1390°N 101.6869°E / 3.138992°N 101.686890°E'.
+
+    Returns every (latitude, longitude) pair found, as signed decimal strings.
+    """
+    import re
+
+    pairs = []
+    for part in text.split("/"):
+        m = re.match(r"^\s*(\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])[\s,]+(\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])\s*$", part)
+        if not m:
+            continue
+        lat, ns, lon, ew = m.groups()
+        lat_s = to_decimal_str(("-" if ns == "S" else "") + lat)
+        lon_s = to_decimal_str(("-" if ew == "W" else "") + lon)
+        if lat_s is None or lon_s is None or Decimal(lat) > 90 or Decimal(lon) > 180:
+            continue
+        pairs.append((lat_s, lon_s))
+    return pairs

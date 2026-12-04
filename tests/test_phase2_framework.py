@@ -221,3 +221,17 @@ def test_vocabulary_value_types_are_known():
 
     for key in VOCABULARY:
         assert re.match(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$", key), key
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("3.1390\u00b0N 101.6869\u00b0E / 3.138992\u00b0N 101.686890\u00b0E", [("3.139", "101.6869"), ("3.138992", "101.68689")]),
+    ("33.8688\u00b0S 151.2093\u00b0E", [("-33.8688", "151.2093")]),
+    ("51.5\u00b0N 0.1278\u00b0W", [("51.5", "-0.1278")]),
+    ("95.0\u00b0N 10.0\u00b0E", []),
+    ("somewhere", []),
+])
+def test_readable_position_parsing(text, expected):
+    """Covers: T-EXTRACT-003"""
+    from geoworkosint.extract.base import parse_hemisphere_pairs
+
+    assert parse_hemisphere_pairs(text) == expected

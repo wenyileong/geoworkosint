@@ -14,7 +14,7 @@
   - Tools wrote the same instant with different fractional seconds ("07Z" and "07.000000Z"), which would have produced false conflicts; fractions are now normalised.
   - ExifTool rounds coordinates read from some video location atoms to five decimal places, which differs from the ISO 6709 value by up to about one metre; a rounding tolerance separates this from real disagreement.
   - Against a real Tika server in CI, PDFs were parsed as nothing: Python's HTTP client labels a request body as a web form, and Tika trusted the label. The adapter now sends `application/octet-stream` so Tika detects the real type; the local stand-in server could not have shown this.
-  - MediaInfo 26.01 (in CI) stores the ISO 6709 location under a different field from 24.01; the adapter now searches the General track for a valid ISO 6709 value and records which field it came from.
+  - MediaInfo 26.01 (in CI) no longer gives the ISO 6709 string at all: it writes a readable `Recorded_Location` such as "3.1390°N 101.6869°E / 3.138992°N 101.686890°E", one position per location record in the file. The adapter now parses that form (keeping a second record as a flagged secondary reading) and, for older versions, searches the General track for an ISO 6709 value, recording which field it came from.
   - Location strings written with different precision ("+03.1390" and "+3.139") were compared as text and reported as conflicts; they are now compared by position.
   - The pikepdf library rewrites XMP metadata whenever a file is saved, so PDF parsing opens files read-only in a separate process and never saves.
 

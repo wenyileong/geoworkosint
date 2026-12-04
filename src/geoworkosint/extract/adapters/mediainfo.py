@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..base import Partial, exif_datetime, loads_decimal, parse_iso6709, raw_text, to_decimal_str, utc_iso
+from ..base import (Partial, exif_datetime, loads_decimal, parse_hemisphere_pairs, parse_iso6709, raw_text,
+                    to_decimal_str, utc_iso)
 from ..tools import ToolInfo, discover
 from ..workers import WorkerResult, run_isolated
 
@@ -77,7 +78,15 @@ class MediaInfoAdapter:
                         flags = [] if d[2] == "utc" else ["timezone_ambiguous"]
                         out.append(Partial("capture.datetime", d[0], f"{p}.Recorded_Date", raw_text(t["Recorded_Date"]),
                                            DEVICE, value_type=d[1], timezone_status=d[2], flags=flags))
-                found = _find_location(t)
+                readable = t.get("Recorded_Location")
+                pairs = parse_hemisphere_pairs(readable) if isinstance(readable, str) else []
+                if pairs:  # MediaInfo 26 writes readable positions, possibly one per location atom
+                    tag = f"{p}.Recorded_Location"
+                    for i, (lat, lon) in enumerate(pairs):
+                        flags = [] if i == 0 else ["secondary_location_record"]
+                        out.append(Partial("capture.gps.latitude", lat, tag, readable, DEVICE, flags=flags))
+                        out.append(Partial("capture.gps.longitude", lon, tag, readable, DEVICE, flags=flags))
+                found = None if pairs else _find_location(t)
                 if found:
                     field, loc, parsed = found
                     tag = f"{p}.{field}"
