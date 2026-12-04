@@ -121,6 +121,7 @@ def test_mediainfo_recovers_known_video_metadata(case, tmp_path):
     import json
 
     general = json.loads(case.vault.read_verified(out.raw_sha256))["media"]["track"][0]
+    print("MEDIAINFO_GENERAL", json.dumps({k: v for k, v in general.items() if "Date" not in k}, sort_keys=True))
     for key, expected in VIDEO_TRUTH.items():
         assert expected in [a["value"] for a in by.get(key, [])], (key, by.get(key), general)
     assert by["media.encoded_datetime"][0]["timezone_status"] == "utc"
