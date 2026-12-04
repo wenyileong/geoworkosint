@@ -23,6 +23,7 @@
    - 5.6 Inference engine
    - 5.7 Reasoning, review and reporting
    - 5.8 Platform services
+   - 5.9 Reference geodata (added December 2026)
 6. Core data model and schemas
 7. Repository structure
 8. Testing and validation strategy
@@ -354,6 +355,20 @@ The `simulate` method is mandatory: no module is accepted without the ability to
 - Settings: every configuration change is a ledger event.
 - User interface: desktop application (PySide6) launched from the suite's exe launcher, with an at-a-glance case dashboard and guided workflows matching the lifecycle stages.
 
+### 5.9 Reference geodata
+
+*Added in December 2026, after Phase 3.* Maps, elevation models and gazetteers are not evidence of what happened, but analyses depend on them: a landmark's position, a land mask or a road network changes the answer. They are therefore handled with the same discipline as evidence. A reference layer is a file in the case vault, recorded in the ledger with its source, licence, retrieval date and version, and every use of it in a model run is recorded.
+
+| ID | Feature |
+|---|---|
+| GEODATA-01 | Offline import of vector layers (GeoJSON, GeoPackage, Shapefile, FlatGeobuf) and rasters (GeoTIFF, including elevation models). The original file is ingested into the vault; an isolated worker reads it with pyogrio or rasterio (both bundle GDAL), reprojects to WGS84 with pyproj and writes a normalised layer (canonical JSON, decimal strings) as a derivative. The source, licence, retrieval date and declared positional accuracy are required, not optional. |
+| GEODATA-02 | Grid priors from layers: a mask (inside or outside polygons, with a stated leak probability rather than a hard zero), a distance prior (likelihood falling with distance from lines or points, at a stated scale) and a raster prior (a stated transform of raster values). Every prior is named, parameterised and logged with the layer's hash (INFER-02). |
+| GEODATA-03 | Landmarks from layers: point features become position observations with the layer's stated positional accuracy, so M1 can use mapped landmarks without retyping them. |
+| GEODATA-04 | Online acquisition of reference data (for example OpenStreetMap extracts through Overpass, public elevation models) through the acquisition layer, so that every download is ledgered with its query, endpoint and retrieval time. Off by default; services whose terms forbid caching or extraction are not supported. |
+| GEODATA-05 | Map view with an offline basemap: MapLibre GL JS bundled with the interface, reading a local PMTiles or MBTiles file chosen by the user, with reference layers, constraints and credible regions drawn over it. No tiles are fetched from the internet unless the user configures a source, and that configuration is a ledger event. |
+
+Licences matter more here than elsewhere: OpenStreetMap data is ODbL (share-alike, attribution), many elevation models are public domain or CC BY, and commercial basemaps generally forbid caching. The layer record carries the licence, and exports (Phase 8) must carry attributions and respect share-alike terms.
+
 ---
 
 ## 6. Core data model and schemas
@@ -477,6 +492,7 @@ Because no real data is in scope, validation rests on **synthetic ground truth**
 | **Hostile files** | Truncated, malformed and oversized files; zip bombs; deeply nested containers | Sandbox limits, crash isolation |
 | **Geometry scenarios** | Hidden true camera position; landmarks from a synthetic map; bearings with controlled noise and gross errors | M1, inference calibration |
 | **Solar scenarios** | Hidden location and time; computed shadow azimuth and length plus noise | M2 |
+| **Reference layers** | Synthetic vector layers (land and water polygons, roads, mapped landmarks) and rasters in several coordinate systems, plus malformed and hostile files | GEODATA import, priors and landmarks |
 | **Terrain scenarios** | Synthetic or public-domain-style elevation tiles; rendered skyline profiles | M3 |
 | **Acoustic scenarios** | Hidden source; virtual cameras; sound arrival times with temperature variation and sync errors | M4 |
 | **Doppler scenarios** | Synthetic satellite passes; emitter with unknown oscillator offset; noise | M5 |
@@ -565,8 +581,10 @@ Effort is given as relative size (S, M, L, XL) rather than dates, because AI-ass
 | 4.3 | Diagnostics: leave-one-out, sensitivity, conflict detection | `infer.diagnostics` |
 | 4.4 | M0 Metadata module (tamper-mixture likelihood) | M0 plus method card |
 | 4.5 | Calibration harness | `tests/calibration` |
+| 4.6 | Reference geodata import (offline vector and raster layers) | `geodata.layers` (GEODATA-01) |
+| 4.7 | Priors and landmarks from reference layers | `geodata.priors` (GEODATA-02, GEODATA-03) |
 
-**Exit gate:** calibration within tolerance for M0 plus M1 combined scenarios; deliberate gross errors are flagged by conflict detection.
+**Exit gate:** calibration within tolerance for M0 plus M1 combined scenarios; deliberate gross errors are flagged by conflict detection; a reference layer used in a model run can be traced from the run to the original file, its licence and its source.
 
 ### Phase 5: Media workbench, solar and terrain (size XL)
 
@@ -576,6 +594,8 @@ Effort is given as relative size (S, M, L, XL) rather than dates, because AI-ass
 | 5.2 | Measurement tools emitting observations with uncertainty | `media.measure` |
 | 5.3 | M2 Solar module (Skyfield) | M2 plus method card |
 | 5.4 | M3 Terrain module (DEM handling, viewshed, skyline match) | M3 plus method card |
+| 5.5 | Online acquisition of reference geodata | GEODATA-04 |
+| 5.6 | Map view with an offline basemap (MapLibre, PMTiles or MBTiles) | GEODATA-05 |
 
 **Exit gate:** end-to-end synthetic case (image to measurement to M1, M2, M3 fusion to report) passes; calibration within tolerance.
 
@@ -673,6 +693,7 @@ AI-assisted coding is efficient for this project's glue, user interface and data
 | K9 | Scope creep across seven modules | High | Medium | Phase gates; one module at a time |
 | K10 | Single-maintainer fragility | High | Medium | Method cards, RTM and documentation sufficient for handover |
 | K11 | Admissibility depends on process, not software | Certain | High | Documented procedures, competence records and validation dossier alongside the tool |
+| K12 | Reference maps are wrong, out of date or mis-licensed, and the error passes silently into results | Medium | High | Reference layers are ledgered with source, licence, date and accuracy; priors leak rather than exclude; diagnostics show each prior's influence |
 
 ---
 
@@ -686,6 +707,7 @@ AI-assisted coding is efficient for this project's glue, user interface and data
 | D4 | Bundle Tier B tools | Bundle with notices; detect user-installed copies | Detect and hash user-installed copies; provide installation guidance |
 | D5 | C2PA trust list | Default trust lists; investigator-curated | Investigator-curated, logged as configuration |
 | D6 | Confidence vocabulary | Adopt an existing verbal scale; define own | Define own, with published mapping to probability bands |
+| D7 | Basemap source | User-supplied offline file; configured online tile server | Offline file (PMTiles or MBTiles) by default; online sources only as a logged configuration, never a commercial service whose terms forbid caching |
 
 ---
 
