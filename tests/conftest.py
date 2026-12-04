@@ -84,7 +84,7 @@ def rewrite_both(case_dir: Path, events: list[dict]) -> None:
         rows.append((position, ev["event_hash"], body))  # index column follows file order
         bodies.append(body)
     rewrite_db(case_dir, rows)
-    jsonl_path(case_dir).write_text("".join(b + "\n" for b in bodies), encoding="utf-8")
+    jsonl_path(case_dir).write_bytes("".join(b + "\n" for b in bodies).encode("utf-8"))  # binary: no CRLF on Windows
 
 
 def load_events(case_dir: Path) -> list[dict]:

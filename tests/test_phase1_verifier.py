@@ -59,7 +59,7 @@ def test_cli_exit_codes_and_witness_option(populated, capsys):
     assert main([str(populated.case_dir), "--witness", f"{len(hashes)}:{root}"]) == 0
     assert main([str(populated.case_dir), "--witness", f"{len(hashes)}:{'0' * 64}"]) == 1
     path = jsonl_path(populated.case_dir)
-    path.write_text("".join(path.read_text(encoding="utf-8").splitlines(keepends=True)[:-1]), encoding="utf-8")
+    path.write_bytes(b"".join(path.read_bytes().splitlines(keepends=True)[:-1]))
     assert main([str(populated.case_dir)]) == 2  # mirror behind: warning only
     capsys.readouterr()
 
@@ -153,3 +153,13 @@ def test_verifier_works_on_read_only_copy(populated, tmp_path):
     assert verify_case(copy).outcome == "PASS"
     after = {p: p.stat().st_mtime_ns for p in copy.rglob("*") if p.is_file()}
     assert before == after
+
+
+def test_line_ending_conversion_is_diagnosed(populated):
+    """A text-mode copy (CRLF) of the mirror is a modification and is named as such.
+
+    Covers: T-VERIFY-002
+    """
+    path = jsonl_path(populated.case_dir)
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    assert "mirror-line-endings" in verify_case(populated.case_dir).codes("FAIL")

@@ -81,7 +81,7 @@ def test_floats_cannot_enter_the_ledger(case):
 
 def test_mirror_matches_database(populated):
     """Covers: T-LEDGER-002"""
-    lines = jsonl_path(populated.case_dir).read_text(encoding="utf-8").splitlines()
+    lines = jsonl_path(populated.case_dir).read_bytes().decode("utf-8").split("\n")[:-1]
     assert lines == [body for _, _, body in raw_rows(populated.case_dir)]
 
 
@@ -435,8 +435,8 @@ def test_triggers_block_update_and_delete(populated):
 def test_mirror_behind_is_caught_up_and_reported(populated):
     """Covers: T-LEDGER-013"""
     path = jsonl_path(populated.case_dir)
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-    path.write_text("".join(lines[:-2]), encoding="utf-8")
+    lines = path.read_bytes().splitlines(keepends=True)
+    path.write_bytes(b"".join(lines[:-2]))
     assert "mirror-behind" in verify_case(populated.case_dir).codes("WARN")
     assert populated.store.sync_mirror() == 2
     assert verify_case(populated.case_dir).outcome == "PASS"

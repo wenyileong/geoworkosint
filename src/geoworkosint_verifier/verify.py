@@ -160,6 +160,10 @@ def load_jsonl(path: Path, report: Report) -> list[dict[str, Any]] | None:
     if not path.is_file():
         return None
     data = path.read_bytes()
+    if b"\r\n" in data:
+        report.add(FAIL, "mirror-line-endings",
+                   "JSON Lines mirror has Windows (CRLF) line endings, so it was rewritten after writing "
+                   "(for example by a text-mode copy or a version-control line-ending conversion)")
     if data and not data.endswith(b"\n"):
         report.add(FAIL, "mirror-partial-line", "JSON Lines mirror ends with an incomplete line")
     events = []

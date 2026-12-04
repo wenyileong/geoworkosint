@@ -12,6 +12,7 @@
   - A note event was committed to the database even when the mirror was damaged; the ledger now refuses to write while the mirror is damaged or ahead.
   - A failed ingest could leave an object in the vault that no event accounted for; the object is now removed again.
   - Reading a tombstoned object was reported as an integrity failure; it is now refused with an accurate reason.
+  - On Windows, tests rewrote the mirror in text mode, turning line endings into CRLF. The tests now write bytes, the verifier names line-ending conversion explicitly, and `.gitattributes` stops Git from converting files.
   - A test assumption was wrong: an inclusion proof can be valid for more than one tree size. The checkpoint, which is signed and states the size, is what binds it.
 
 ## 0.1.0 (Phase 0: specification and governance)

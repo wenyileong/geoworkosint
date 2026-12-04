@@ -1,0 +1,7 @@
+# Case data must never be converted; keep test fixtures and schemas byte-exact.
+* -text
+*.py text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.csv text eol=lf
