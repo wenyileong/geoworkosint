@@ -1,0 +1,20 @@
+{
+  "id": "ma_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "case_id": "case_11111111111111111111111111111111",
+  "created_event_id": "ev_55555555555555555555555555555555",
+  "supersedes": null,
+  "evidence_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "canonical_key": "capture.datetime",
+  "value": "2026-03-14T09:21:07",
+  "value_type": "local_datetime_without_offset",
+  "timezone_status": "unknown",
+  "source": {
+    "extraction_run_id": "xr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "raw_tag": "ExifIFD:DateTimeOriginal",
+    "raw_value": "2026:03:14 09:21:07"
+  },
+  "reliability_class": "embedded_device",
+  "flags": [
+    "timezone_ambiguous"
+  ]
+}

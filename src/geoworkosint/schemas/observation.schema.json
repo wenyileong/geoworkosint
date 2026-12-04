@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyileong.github.io/geoworkosint/schemas/observation.schema.json",
+  "title": "Observation",
+  "description": "A measurement or promoted metadata value with an explicit uncertainty and reference frame.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "case_id",
+    "created_event_id",
+    "supersedes",
+    "kind",
+    "value",
+    "units",
+    "uncertainty",
+    "reference_frame",
+    "derived_from",
+    "operator",
+    "tamper_probability"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^obs_[0-9a-f]{32}$"
+    },
+    "case_id": {
+      "$ref": "common.schema.json#/$defs/case_id"
+    },
+    "created_event_id": {
+      "type": "string",
+      "pattern": "^ev_[0-9a-f]{32}$"
+    },
+    "supersedes": {
+      "$ref": "common.schema.json#/$defs/supersedes"
+    },
+    "kind": {
+      "enum": [
+        "bearing",
+        "elevation_angle",
+        "length",
+        "height",
+        "shadow_azimuth",
+        "shadow_length",
+        "event_time",
+        "position",
+        "frequency",
+        "promoted_metadata",
+        "other"
+      ]
+    },
+    "value": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "$ref": "common.schema.json#/$defs/decimal"
+          },
+          {
+            "type": "string",
+            "maxLength": 300
+          }
+        ]
+      },
+      "description": "Named components of the value. Numbers must be decimal strings; other strings (eg a landmark identifier) are labels. Floats are rejected."
+    },
+    "units": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "uncertainty": {
+      "$ref": "common.schema.json#/$defs/uncertainty"
+    },
+    "reference_frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "angle",
+        "time",
+        "datum"
+      ],
+      "properties": {
+        "angle": {
+          "enum": [
+            "true_north",
+            "magnetic_north",
+            "grid_north",
+            "image_axes",
+            "not_applicable"
+          ]
+        },
+        "time": {
+          "enum": [
+            "utc",
+            "local_known_offset",
+            "local_unknown_offset",
+            "not_applicable"
+          ]
+        },
+        "datum": {
+          "enum": [
+            "WGS84",
+            "not_applicable"
+          ]
+        }
+      }
+    },
+    "derived_from": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "common.schema.json#/$defs/sha256"
+          },
+          {
+            "type": "string",
+            "pattern": "^ma_[0-9a-f]{32}$"
+          }
+        ]
+      }
+    },
+    "operator": {
+      "$ref": "common.schema.json#/$defs/user_id"
+    },
+    "tamper_probability": {
+      "oneOf": [
+        {
+          "$ref": "common.schema.json#/$defs/probability"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "promoted_metadata"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tamper_probability": {
+            "$ref": "common.schema.json#/$defs/probability"
+          }
+        }
+      }
+    }
+  ]
+}

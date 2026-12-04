@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyileong.github.io/geoworkosint/schemas/evidence-item.schema.json",
+  "title": "Evidence item",
+  "description": "An original object as acquired. Its identity is its SHA-256 hash in the vault.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "sha256",
+    "sha3_256",
+    "case_id",
+    "created_event_id",
+    "size_bytes",
+    "original_name",
+    "acquisition_method",
+    "source_url",
+    "status"
+  ],
+  "properties": {
+    "sha256": {
+      "$ref": "common.schema.json#/$defs/sha256"
+    },
+    "sha3_256": {
+      "oneOf": [
+        {
+          "$ref": "common.schema.json#/$defs/sha3_256"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "case_id": {
+      "$ref": "common.schema.json#/$defs/case_id"
+    },
+    "created_event_id": {
+      "type": "string",
+      "pattern": "^ev_[0-9a-f]{32}$"
+    },
+    "size_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "original_name": {
+      "type": "string",
+      "maxLength": 1024
+    },
+    "acquisition_method": {
+      "enum": [
+        "local_import",
+        "web_capture",
+        "platform_download",
+        "received"
+      ]
+    },
+    "source_url": {
+      "oneOf": [
+        {
+          "type": "string",
+          "maxLength": 8192
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "status": {
+      "enum": [
+        "active",
+        "tombstoned"
+      ]
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "clm_ffffffffffffffffffffffffffffffff",
+  "case_id": "case_11111111111111111111111111111111",
+  "created_event_id": "ev_99999999999999999999999999999999",
+  "supersedes": null,
+  "statement": "The image was taken within region R.",
+  "confidence_band": "likely",
+  "supporting_runs": [
+    "run_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  ],
+  "status": "final",
+  "author": "u_leong"
+}

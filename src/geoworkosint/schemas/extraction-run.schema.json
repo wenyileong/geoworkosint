@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyileong.github.io/geoworkosint/schemas/extraction-run.schema.json",
+  "title": "Extraction run",
+  "description": "One run of a metadata extractor over one evidence object.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "case_id",
+    "created_event_id",
+    "supersedes",
+    "evidence_sha256",
+    "tool",
+    "raw_output_sha256",
+    "outcome",
+    "isolation"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^xr_[0-9a-f]{32}$"
+    },
+    "case_id": {
+      "$ref": "common.schema.json#/$defs/case_id"
+    },
+    "created_event_id": {
+      "type": "string",
+      "pattern": "^ev_[0-9a-f]{32}$"
+    },
+    "supersedes": {
+      "$ref": "common.schema.json#/$defs/supersedes"
+    },
+    "evidence_sha256": {
+      "$ref": "common.schema.json#/$defs/sha256"
+    },
+    "tool": {
+      "$ref": "common.schema.json#/$defs/tool"
+    },
+    "raw_output_sha256": {
+      "$ref": "common.schema.json#/$defs/sha256"
+    },
+    "outcome": {
+      "enum": [
+        "ok",
+        "error",
+        "timeout",
+        "integrity_failure"
+      ]
+    },
+    "isolation": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  }
+}

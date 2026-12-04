@@ -1,0 +1,22 @@
+{
+  "sha256": "8888888888888888888888888888888888888888888888888888888888888888",
+  "case_id": "case_11111111111111111111111111111111",
+  "created_event_id": "ev_44444444444444444444444444444444",
+  "parents": [
+    "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  ],
+  "kind": "raw_extractor_output",
+  "tool": {
+    "name": "exiftool",
+    "version": "13.55",
+    "binary_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+    "args": [
+      "-j",
+      "-G1",
+      "-a",
+      "-u",
+      "-n",
+      "-ee"
+    ]
+  }
+}

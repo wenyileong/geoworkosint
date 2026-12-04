@@ -1,0 +1,396 @@
+[
+  {
+    "example": "ledger-event",
+    "description": "seq 0 must be case.create",
+    "op": "set",
+    "path": [
+      "type"
+    ],
+    "value": "ingest",
+    "keyword": null,
+    "error_path": null
+  },
+  {
+    "example": "ledger-event",
+    "description": "genesis prev_hash must be zeros",
+    "op": "set",
+    "path": [
+      "prev_hash"
+    ],
+    "value": "1111111111111111111111111111111111111111111111111111111111111111",
+    "keyword": "const",
+    "error_path": [
+      "prev_hash"
+    ]
+  },
+  {
+    "example": "ledger-event",
+    "description": "extra top-level field rejected",
+    "op": "set",
+    "path": [
+      "extra"
+    ],
+    "value": 1,
+    "keyword": "additionalProperties",
+    "error_path": []
+  },
+  {
+    "example": "ledger-event",
+    "description": "float in seq rejected",
+    "op": "set",
+    "path": [
+      "seq"
+    ],
+    "value": 1.5,
+    "keyword": "type",
+    "error_path": [
+      "seq"
+    ]
+  },
+  {
+    "example": "ledger-event",
+    "description": "bad time format",
+    "op": "set",
+    "path": [
+      "time_utc"
+    ],
+    "value": "2027-01-15 10:42:31",
+    "keyword": "pattern",
+    "error_path": [
+      "time_utc"
+    ]
+  },
+  {
+    "example": "ledger-event",
+    "description": "uppercase hash rejected",
+    "op": "set",
+    "path": [
+      "event_hash"
+    ],
+    "value": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+    "keyword": "pattern",
+    "error_path": [
+      "event_hash"
+    ]
+  },
+  {
+    "example": "ledger-event",
+    "description": "case.create missing public key",
+    "op": "del",
+    "path": [
+      "params",
+      "public_key"
+    ],
+    "value": null,
+    "keyword": "required",
+    "error_path": [
+      "params"
+    ]
+  },
+  {
+    "example": "ledger-event",
+    "description": "unknown event type",
+    "op": "set",
+    "path": [
+      "type"
+    ],
+    "value": "delete",
+    "keyword": "enum",
+    "error_path": [
+      "type"
+    ]
+  },
+  {
+    "example": "ledger-event-ingest",
+    "description": "ingest needs an output",
+    "op": "set",
+    "path": [
+      "outputs"
+    ],
+    "value": [],
+    "keyword": "minItems",
+    "error_path": [
+      "outputs"
+    ]
+  },
+  {
+    "example": "ledger-event-ingest",
+    "description": "non-genesis cannot be case.create",
+    "op": "set",
+    "path": [
+      "type"
+    ],
+    "value": "case.create",
+    "keyword": null,
+    "error_path": null
+  },
+  {
+    "example": "ledger-event-ingest",
+    "description": "non-genesis cannot use zero prev_hash",
+    "op": "set",
+    "path": [
+      "prev_hash"
+    ],
+    "value": "0000000000000000000000000000000000000000000000000000000000000000",
+    "keyword": "not",
+    "error_path": [
+      "prev_hash"
+    ]
+  },
+  {
+    "example": "ledger-event-ingest",
+    "description": "size must be an integer",
+    "op": "set",
+    "path": [
+      "params",
+      "size_bytes"
+    ],
+    "value": "12",
+    "keyword": "type",
+    "error_path": [
+      "params",
+      "size_bytes"
+    ]
+  },
+  {
+    "example": "ledger-event-anchor",
+    "description": "failed anchor needs an error",
+    "op": "del",
+    "path": [
+      "params",
+      "error"
+    ],
+    "value": null,
+    "keyword": "required",
+    "error_path": [
+      "params"
+    ]
+  },
+  {
+    "example": "ledger-event-anchor",
+    "description": "ok anchor needs a token",
+    "op": "set",
+    "path": [
+      "params",
+      "status"
+    ],
+    "value": "ok",
+    "keyword": "required",
+    "error_path": [
+      "params"
+    ]
+  },
+  {
+    "example": "evidence-item",
+    "description": "unknown acquisition method",
+    "op": "set",
+    "path": [
+      "acquisition_method"
+    ],
+    "value": "scraped",
+    "keyword": "enum",
+    "error_path": [
+      "acquisition_method"
+    ]
+  },
+  {
+    "example": "derivative",
+    "description": "derivative needs a parent",
+    "op": "set",
+    "path": [
+      "parents"
+    ],
+    "value": [],
+    "keyword": "minItems",
+    "error_path": [
+      "parents"
+    ]
+  },
+  {
+    "example": "metadata-assertion",
+    "description": "unknown reliability class",
+    "op": "set",
+    "path": [
+      "reliability_class"
+    ],
+    "value": "trusted",
+    "keyword": "enum",
+    "error_path": [
+      "reliability_class"
+    ]
+  },
+  {
+    "example": "metadata-assertion",
+    "description": "decimal value types must be decimal strings",
+    "op": "set",
+    "path": [
+      "value_type"
+    ],
+    "value": "latitude",
+    "keyword": "pattern",
+    "error_path": [
+      "value"
+    ]
+  },
+  {
+    "example": "metadata-assertion",
+    "description": "canonical key needs a namespace",
+    "op": "set",
+    "path": [
+      "canonical_key"
+    ],
+    "value": "datetime",
+    "keyword": "pattern",
+    "error_path": [
+      "canonical_key"
+    ]
+  },
+  {
+    "example": "observation",
+    "description": "float value rejected",
+    "op": "set",
+    "path": [
+      "value",
+      "azimuth_deg"
+    ],
+    "value": 123.4,
+    "keyword": null,
+    "error_path": [
+      "value",
+      "azimuth_deg"
+    ]
+  },
+  {
+    "example": "observation",
+    "description": "uncertainty sigma must be positive",
+    "op": "set",
+    "path": [
+      "uncertainty",
+      "sigma"
+    ],
+    "value": "0",
+    "keyword": null,
+    "error_path": [
+      "uncertainty"
+    ]
+  },
+  {
+    "example": "observation",
+    "description": "unknown north reference",
+    "op": "set",
+    "path": [
+      "reference_frame",
+      "angle"
+    ],
+    "value": "north",
+    "keyword": "enum",
+    "error_path": [
+      "reference_frame",
+      "angle"
+    ]
+  },
+  {
+    "example": "observation",
+    "description": "promoted metadata needs tamper probability",
+    "op": "set",
+    "path": [
+      "kind"
+    ],
+    "value": "promoted_metadata",
+    "keyword": "type",
+    "error_path": [
+      "tamper_probability"
+    ]
+  },
+  {
+    "example": "observation",
+    "description": "tamper probability above one",
+    "op": "set",
+    "path": [
+      "tamper_probability"
+    ],
+    "value": "1.2",
+    "keyword": null,
+    "error_path": [
+      "tamper_probability"
+    ]
+  },
+  {
+    "example": "constraint",
+    "description": "module version must be semantic",
+    "op": "set",
+    "path": [
+      "module_version"
+    ],
+    "value": "1.0",
+    "keyword": "pattern",
+    "error_path": [
+      "module_version"
+    ]
+  },
+  {
+    "example": "model-run",
+    "description": "seed must be non-negative",
+    "op": "set",
+    "path": [
+      "seed"
+    ],
+    "value": -1,
+    "keyword": "minimum",
+    "error_path": [
+      "seed"
+    ]
+  },
+  {
+    "example": "claim",
+    "description": "final claim needs a supporting run",
+    "op": "set",
+    "path": [
+      "supporting_runs"
+    ],
+    "value": [],
+    "keyword": "minItems",
+    "error_path": [
+      "supporting_runs"
+    ]
+  },
+  {
+    "example": "extraction-run",
+    "description": "unknown outcome",
+    "op": "set",
+    "path": [
+      "outcome"
+    ],
+    "value": "maybe",
+    "keyword": "enum",
+    "error_path": [
+      "outcome"
+    ]
+  },
+  {
+    "example": "extraction-run",
+    "description": "raw output must be hashed",
+    "op": "set",
+    "path": [
+      "raw_output_sha256"
+    ],
+    "value": "abc",
+    "keyword": "pattern",
+    "error_path": [
+      "raw_output_sha256"
+    ]
+  },
+  {
+    "example": "review",
+    "description": "unknown outcome",
+    "op": "set",
+    "path": [
+      "outcome"
+    ],
+    "value": "ok",
+    "keyword": "enum",
+    "error_path": [
+      "outcome"
+    ]
+  }
+]

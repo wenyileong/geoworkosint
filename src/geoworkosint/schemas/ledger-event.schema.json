@@ -1,0 +1,287 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyileong.github.io/geoworkosint/schemas/ledger-event.schema.json",
+  "title": "Ledger event (ledger.event/1)",
+  "description": "One append-only, hash-chained, signed event in a case ledger. event_hash is SHA-256 over the RFC 8785 canonical form of the event without event_hash and signature.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "seq", "event_id", "case_id", "type", "actor", "time_utc",
+    "inputs", "outputs", "tool", "environment", "params", "justification",
+    "prev_hash", "event_hash", "signature"
+  ],
+  "properties": {
+    "schema": { "const": "ledger.event/1" },
+    "seq": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^ev_[0-9a-f]{32}$"
+    },
+    "case_id": { "$ref": "common.schema.json#/$defs/case_id" },
+    "type": {
+      "enum": [
+        "case.create",
+        "key.create",
+        "key.revoke",
+        "ingest",
+        "derive",
+        "view",
+        "tombstone",
+        "config.change",
+        "incident",
+        "checkpoint",
+        "anchor",
+        "note"
+      ]
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["user_id", "key_id"],
+      "properties": {
+        "user_id": { "$ref": "common.schema.json#/$defs/user_id" },
+        "key_id": { "$ref": "common.schema.json#/$defs/key_id" }
+      }
+    },
+    "time_utc": { "$ref": "common.schema.json#/$defs/utc_time" },
+    "inputs": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/object_ref" },
+      "maxItems": 1000
+    },
+    "outputs": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/object_ref" },
+      "maxItems": 1000
+    },
+    "tool": {
+      "oneOf": [
+        { "$ref": "common.schema.json#/$defs/tool" },
+        { "type": "null" }
+      ]
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app_version", "python", "os", "lockfile_sha256"],
+      "properties": {
+        "app_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "python": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "os": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lockfile_sha256": {
+          "oneOf": [
+            { "$ref": "common.schema.json#/$defs/sha256" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "params": { "type": "object" },
+    "justification": { "type": "string", "maxLength": 4000 },
+    "prev_hash": { "$ref": "common.schema.json#/$defs/sha256" },
+    "event_hash": { "$ref": "common.schema.json#/$defs/sha256" },
+    "signature": { "$ref": "common.schema.json#/$defs/signature_hex" }
+  },
+  "allOf": [
+    {
+      "description": "The genesis event is exactly the case.create event at seq 0 with an all-zero prev_hash.",
+      "if": { "properties": { "seq": { "const": 0 } }, "required": ["seq"] },
+      "then": {
+        "properties": {
+          "type": { "const": "case.create" },
+          "prev_hash": { "const": "0000000000000000000000000000000000000000000000000000000000000000" }
+        }
+      },
+      "else": {
+        "properties": {
+          "type": { "not": { "const": "case.create" } },
+          "prev_hash": { "not": { "const": "0000000000000000000000000000000000000000000000000000000000000000" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "case.create" } }, "required": ["type"] },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "public_key", "user_id", "display_name"],
+            "properties": {
+              "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+              "public_key": { "$ref": "common.schema.json#/$defs/public_key_hex" },
+              "user_id": { "$ref": "common.schema.json#/$defs/user_id" },
+              "display_name": { "type": "string", "minLength": 1, "maxLength": 200 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "key.create" } }, "required": ["type"] },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["public_key", "user_id", "display_name"],
+            "properties": {
+              "public_key": { "$ref": "common.schema.json#/$defs/public_key_hex" },
+              "user_id": { "$ref": "common.schema.json#/$defs/user_id" },
+              "display_name": { "type": "string", "minLength": 1, "maxLength": 200 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "key.revoke" } }, "required": ["type"] },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key_id", "reason"],
+            "properties": {
+              "key_id": { "$ref": "common.schema.json#/$defs/key_id" },
+              "reason": { "enum": ["superseded", "compromised", "user_left", "other"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "ingest" } }, "required": ["type"] },
+      "then": {
+        "properties": {
+          "outputs": { "minItems": 1 },
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["method", "original_name", "size_bytes", "sha3_256"],
+            "properties": {
+              "method": { "enum": ["local_import", "web_capture", "platform_download", "received"] },
+              "original_name": { "type": "string", "maxLength": 1024 },
+              "size_bytes": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "sha3_256": {
+                "oneOf": [
+                  { "$ref": "common.schema.json#/$defs/sha3_256" },
+                  { "type": "null" }
+                ]
+              },
+              "source_url": { "type": "string", "maxLength": 8192 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "derive" } }, "required": ["type"] },
+      "then": {
+        "required": ["tool"],
+        "properties": {
+          "inputs": { "minItems": 1 },
+          "outputs": { "minItems": 1 },
+          "tool": { "$ref": "common.schema.json#/$defs/tool" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "view" } }, "required": ["type"] },
+      "then": { "properties": { "inputs": { "minItems": 1 } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "tombstone" } }, "required": ["type"] },
+      "then": {
+        "properties": {
+          "inputs": { "minItems": 1 },
+          "justification": { "minLength": 10 },
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["authorised_by"],
+            "properties": {
+              "authorised_by": { "$ref": "common.schema.json#/$defs/user_id" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "config.change" } }, "required": ["type"] },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "old_value", "new_value"],
+            "properties": {
+              "key": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "old_value": {},
+              "new_value": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "incident" } }, "required": ["type"] },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "detail"],
+            "properties": {
+              "kind": { "enum": ["integrity_failure", "anchor_failure", "software_fault", "clock_anomaly", "other"] },
+              "detail": { "type": "string", "minLength": 1, "maxLength": 4000 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "checkpoint" } }, "required": ["type"] },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tree_size", "root"],
+            "properties": {
+              "tree_size": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              "root": { "$ref": "common.schema.json#/$defs/sha256" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "anchor" } }, "required": ["type"] },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["checkpoint_seq", "root", "provider", "status"],
+            "properties": {
+              "checkpoint_seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              "root": { "$ref": "common.schema.json#/$defs/sha256" },
+              "provider": { "type": "string", "minLength": 1, "maxLength": 300 },
+              "status": { "enum": ["ok", "failed"] },
+              "token_b64": { "type": "string", "maxLength": 65536 },
+              "error": { "type": "string", "maxLength": 4000 }
+            },
+            "if": { "properties": { "status": { "const": "ok" } } },
+            "then": { "required": ["token_b64"] },
+            "else": { "required": ["error"] }
+          }
+        }
+      }
+    }
+  ]
+}

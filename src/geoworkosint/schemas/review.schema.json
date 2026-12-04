@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyileong.github.io/geoworkosint/schemas/review.schema.json",
+  "title": "Review",
+  "description": "A second person's review of a claim. Challenges and responses are kept, never edited.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "case_id",
+    "created_event_id",
+    "supersedes",
+    "claim_id",
+    "reviewer",
+    "challenge",
+    "response",
+    "outcome"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^rev_[0-9a-f]{32}$"
+    },
+    "case_id": {
+      "$ref": "common.schema.json#/$defs/case_id"
+    },
+    "created_event_id": {
+      "type": "string",
+      "pattern": "^ev_[0-9a-f]{32}$"
+    },
+    "supersedes": {
+      "$ref": "common.schema.json#/$defs/supersedes"
+    },
+    "claim_id": {
+      "type": "string",
+      "pattern": "^clm_[0-9a-f]{32}$"
+    },
+    "reviewer": {
+      "$ref": "common.schema.json#/$defs/user_id"
+    },
+    "challenge": {
+      "type": "string",
+      "maxLength": 8000
+    },
+    "response": {
+      "type": "string",
+      "maxLength": 8000
+    },
+    "outcome": {
+      "enum": [
+        "approved",
+        "changes_requested",
+        "rejected"
+      ]
+    }
+  }
+}

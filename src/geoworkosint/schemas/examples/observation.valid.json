@@ -1,0 +1,26 @@
+{
+  "id": "obs_cccccccccccccccccccccccccccccccc",
+  "case_id": "case_11111111111111111111111111111111",
+  "created_event_id": "ev_66666666666666666666666666666666",
+  "supersedes": null,
+  "kind": "bearing",
+  "value": {
+    "azimuth_deg": "123.4",
+    "landmark_id": "lm_tower"
+  },
+  "units": "degree",
+  "uncertainty": {
+    "type": "normal",
+    "sigma": "1.5"
+  },
+  "reference_frame": {
+    "angle": "true_north",
+    "time": "not_applicable",
+    "datum": "WGS84"
+  },
+  "derived_from": [
+    "8888888888888888888888888888888888888888888888888888888888888888"
+  ],
+  "operator": "u_leong",
+  "tamper_probability": null
+}

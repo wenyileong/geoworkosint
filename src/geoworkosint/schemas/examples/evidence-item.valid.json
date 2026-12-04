@@ -1,0 +1,11 @@
+{
+  "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "sha3_256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "case_id": "case_11111111111111111111111111111111",
+  "created_event_id": "ev_33333333333333333333333333333333",
+  "size_bytes": 123456,
+  "original_name": "IMG_0001.jpg",
+  "acquisition_method": "local_import",
+  "source_url": null,
+  "status": "active"
+}

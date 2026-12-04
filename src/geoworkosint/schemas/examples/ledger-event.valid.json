@@ -1,0 +1,31 @@
+{
+  "schema": "ledger.event/1",
+  "seq": 0,
+  "event_id": "ev_00000000000000000000000000000000",
+  "case_id": "case_11111111111111111111111111111111",
+  "type": "case.create",
+  "actor": {
+    "user_id": "u_leong",
+    "key_id": "ed25519:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "time_utc": "2027-01-15T10:42:31.512Z",
+  "inputs": [],
+  "outputs": [],
+  "tool": null,
+  "environment": {
+    "app_version": "0.1.0",
+    "python": "3.13.0",
+    "os": "Windows-11",
+    "lockfile_sha256": null
+  },
+  "params": {
+    "title": "Synthetic test case",
+    "public_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "user_id": "u_leong",
+    "display_name": "W Y Leong"
+  },
+  "justification": "Case opened",
+  "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "event_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "signature": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+}

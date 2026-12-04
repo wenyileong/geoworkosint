@@ -1,0 +1,36 @@
+{
+  "schema": "ledger.event/1",
+  "seq": 3,
+  "event_id": "ev_33333333333333333333333333333333",
+  "case_id": "case_11111111111111111111111111111111",
+  "type": "ingest",
+  "actor": {
+    "user_id": "u_leong",
+    "key_id": "ed25519:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "time_utc": "2027-01-15T10:50:00.000Z",
+  "inputs": [],
+  "outputs": [
+    {
+      "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "role": "original"
+    }
+  ],
+  "tool": null,
+  "environment": {
+    "app_version": "0.1.0",
+    "python": "3.13.0",
+    "os": "Windows-11",
+    "lockfile_sha256": null
+  },
+  "params": {
+    "method": "local_import",
+    "original_name": "IMG_0001.jpg",
+    "size_bytes": 123456,
+    "sha3_256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "justification": "",
+  "prev_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "event_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "signature": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+}

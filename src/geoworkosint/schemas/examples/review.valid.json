@@ -1,0 +1,11 @@
+{
+  "id": "rev_00000000000000000000000000000000",
+  "case_id": "case_11111111111111111111111111111111",
+  "created_event_id": "ev_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "supersedes": null,
+  "claim_id": "clm_ffffffffffffffffffffffffffffffff",
+  "reviewer": "u_reviewer",
+  "challenge": "Bearing sigma looks optimistic.",
+  "response": "Doubled sigma; result unchanged.",
+  "outcome": "approved"
+}

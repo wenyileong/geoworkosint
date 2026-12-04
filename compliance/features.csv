@@ -1,0 +1,39 @@
+feature_id,area,phase,status,description
+GOV-01,governance,0,Implemented,Machine-readable requirements traceability matrix with automated consistency checks
+GOV-02,governance,0,Implemented,Licence register with tier policy checks against declared dependencies
+GOV-03,governance,0,Implemented,Threat model with each threat mapped to mitigating features
+GOV-04,governance,0,Implemented,Method-card template with automated completeness checks
+GOV-05,governance,0,Implemented,JSON Schemas for all core records with valid and deliberately invalid test cases
+GOV-06,governance,0,Implemented,Contribution rules for AI-assisted development (CONTRIBUTING.md)
+VAULT-01,vault,1,Planned,Content-addressed object store keyed by SHA-256
+VAULT-02,vault,1,Planned,SHA-256 at ingestion plus optional SHA3-256 second digest
+VAULT-03,vault,1,Planned,Objects made read-only at file-system level after write
+VAULT-04,vault,1,Planned,Hash re-verified on every read used for analysis
+VAULT-05,vault,1,Planned,Derivatives record parent hash and transformation in the ledger
+VAULT-06,vault,1,Planned,Deletion only through a justified and logged tombstone event
+VAULT-07,vault,9,Planned,Per-case encryption at rest
+LEDGER-01,ledger,1,Planned,Canonical serialisation (RFC 8785 subset without floating-point numbers) before hashing
+LEDGER-02,ledger,1,Planned,Hash chaining through prev_hash with event_hash over all other fields
+LEDGER-03,ledger,1,Planned,Ed25519 signature on every event with a domain-separated message
+LEDGER-04,ledger,1,Planned,Merkle tree checkpoints over the whole log (RFC 9162 hashing)
+LEDGER-05,ledger,1,Planned,External anchoring of checkpoints with RFC 3161 timestamps
+LEDGER-05B,ledger,9,Planned,Optional OpenTimestamps anchoring of checkpoints
+LEDGER-06,ledger,1,Planned,Anchoring failures logged and visible in verification reports
+LEDGER-07,ledger,1,Planned,Defined event types covering ingest view tombstone keys checkpoints anchors and incidents
+LEDGER-08,ledger,1,Planned,Append-only SQLite store with triggers plus JSON Lines mirror
+LEDGER-09,ledger,1,Planned,Key creation and revocation as signed ledger events
+LEDGER-10,ledger,1,Planned,Standalone verifier with human-readable and JSON reports
+ACQ-01,acquisition,2,Planned,Acquisition events record operator method tool version binary hash and parameters
+EXTRACT-01,extraction,2,Planned,Sandboxed extractor workers with before-and-after hash checks
+EXTRACT-02,extraction,2,Planned,Raw extractor output stored as derivative objects
+EXTRACT-03,extraction,2,Planned,Normaliser producing metadata assertions with reliability classes
+EXTRACT-04,extraction,2,Planned,Cross-extractor consistency and anomaly flags
+INFER-01,inference,4,Planned,Credible regions and diagnostics for every model run
+INFER-06,inference,4,Planned,Deterministic seeded model runs with hashed posteriors
+REVIEW-01,review,8,Planned,Four-eyes review workflow recorded as ledger events
+REPORT-01,reporting,8,Planned,Report generator with reproducibility appendix
+EXPORT-01,export,8,Planned,Export bundles containing evidence ledger extract keys anchors and verifier
+EXPORT-04,export,8,Planned,Supporting statement profile for Evidence Act 1950 s 90A certificates
+EXPORT-05,export,8,Planned,Disclosure schedule including rejected items and abandoned hypotheses
+DP-01,platform,9,Planned,Lawful-basis record DPIA template retention timers and redaction as derivatives
+SAFE-01,media,5,Planned,Graphic-content blurring by default with viewing logged

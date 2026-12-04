@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyileong.github.io/geoworkosint/schemas/model-run.schema.json",
+  "title": "Model run",
+  "description": "One deterministic run of the inference engine.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "case_id",
+    "created_event_id",
+    "supersedes",
+    "constraints",
+    "prior",
+    "grid",
+    "seed",
+    "engine_version",
+    "posterior_sha256",
+    "credible_regions"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^run_[0-9a-f]{32}$"
+    },
+    "case_id": {
+      "$ref": "common.schema.json#/$defs/case_id"
+    },
+    "created_event_id": {
+      "type": "string",
+      "pattern": "^ev_[0-9a-f]{32}$"
+    },
+    "supersedes": {
+      "$ref": "common.schema.json#/$defs/supersedes"
+    },
+    "constraints": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "^con_[0-9a-f]{32}$"
+      },
+      "uniqueItems": true
+    },
+    "prior": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "params"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "params": {
+          "type": "object"
+        }
+      }
+    },
+    "grid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "resolution_m"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "adaptive_geodesic",
+            "regular_latlon"
+          ]
+        },
+        "resolution_m": {
+          "$ref": "common.schema.json#/$defs/positive_decimal"
+        }
+      }
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "engine_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "posterior_sha256": {
+      "$ref": "common.schema.json#/$defs/sha256"
+    },
+    "credible_regions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "level",
+          "region_sha256"
+        ],
+        "properties": {
+          "level": {
+            "$ref": "common.schema.json#/$defs/probability"
+          },
+          "region_sha256": {
+            "$ref": "common.schema.json#/$defs/sha256"
+          }
+        }
+      }
+    }
+  }
+}

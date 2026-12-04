@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geoworkosint"
+version = "0.1.0"
+description = "Evidence-grade OSINT geolocation workbench with a verifiable audit trail"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Wen Yi Leong" }]
+dependencies = [
+    "cryptography>=43",
+    "jsonschema>=4.18",
+]
+
+[project.optional-dependencies]
+anchor = ["rfc3161-client>=1.0"]
+test = [
+    "pytest>=8",
+    "hypothesis>=6",
+    "rfc8785>=0.1.4",
+]
+
+[project.scripts]
+geoworkosint-compliance = "geoworkosint.compliance:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+geoworkosint = ["py.typed", "schemas/*.json", "schemas/examples/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

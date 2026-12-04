@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyileong.github.io/geoworkosint/schemas/claim.schema.json",
+  "title": "Claim",
+  "description": "A finding stated in words, with a confidence band and the model runs supporting it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "case_id",
+    "created_event_id",
+    "supersedes",
+    "statement",
+    "confidence_band",
+    "supporting_runs",
+    "status",
+    "author"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^clm_[0-9a-f]{32}$"
+    },
+    "case_id": {
+      "$ref": "common.schema.json#/$defs/case_id"
+    },
+    "created_event_id": {
+      "type": "string",
+      "pattern": "^ev_[0-9a-f]{32}$"
+    },
+    "supersedes": {
+      "$ref": "common.schema.json#/$defs/supersedes"
+    },
+    "statement": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "confidence_band": {
+      "enum": [
+        "remote",
+        "unlikely",
+        "realistic_possibility",
+        "likely",
+        "highly_likely",
+        "almost_certain"
+      ]
+    },
+    "supporting_runs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^run_[0-9a-f]{32}$"
+      },
+      "uniqueItems": true
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "under_review",
+        "final",
+        "withdrawn"
+      ]
+    },
+    "author": {
+      "$ref": "common.schema.json#/$defs/user_id"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "final"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "supporting_runs": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

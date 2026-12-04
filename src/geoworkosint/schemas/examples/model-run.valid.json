@@ -1,0 +1,26 @@
+{
+  "id": "run_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "case_id": "case_11111111111111111111111111111111",
+  "created_event_id": "ev_88888888888888888888888888888888",
+  "supersedes": null,
+  "constraints": [
+    "con_dddddddddddddddddddddddddddddddd"
+  ],
+  "prior": {
+    "name": "uniform_region",
+    "params": {}
+  },
+  "grid": {
+    "kind": "adaptive_geodesic",
+    "resolution_m": "50"
+  },
+  "seed": 42,
+  "engine_version": "1.0.0",
+  "posterior_sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+  "credible_regions": [
+    {
+      "level": "0.95",
+      "region_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

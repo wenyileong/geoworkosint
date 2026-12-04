@@ -1,0 +1,12 @@
+{
+  "id": "con_dddddddddddddddddddddddddddddddd",
+  "case_id": "case_11111111111111111111111111111111",
+  "created_event_id": "ev_77777777777777777777777777777777",
+  "supersedes": null,
+  "module": "M1_geometry",
+  "module_version": "1.0.0",
+  "observations": [
+    "obs_cccccccccccccccccccccccccccccccc"
+  ],
+  "params": {}
+}

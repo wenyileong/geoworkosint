@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyileong.github.io/geoworkosint/schemas/metadata-assertion.schema.json",
+  "title": "Metadata assertion",
+  "description": "A claim about an evidence object made by a source (embedded metadata, platform, container). It is never treated as fact until promoted to an observation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "case_id",
+    "created_event_id",
+    "supersedes",
+    "evidence_sha256",
+    "canonical_key",
+    "value",
+    "value_type",
+    "timezone_status",
+    "source",
+    "reliability_class",
+    "flags"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^ma_[0-9a-f]{32}$"
+    },
+    "case_id": {
+      "$ref": "common.schema.json#/$defs/case_id"
+    },
+    "created_event_id": {
+      "type": "string",
+      "pattern": "^ev_[0-9a-f]{32}$"
+    },
+    "supersedes": {
+      "$ref": "common.schema.json#/$defs/supersedes"
+    },
+    "evidence_sha256": {
+      "$ref": "common.schema.json#/$defs/sha256"
+    },
+    "canonical_key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+    },
+    "value": {
+      "type": [
+        "string",
+        "integer",
+        "boolean",
+        "null"
+      ]
+    },
+    "value_type": {
+      "enum": [
+        "text",
+        "integer",
+        "decimal",
+        "boolean",
+        "utc_datetime",
+        "local_datetime_without_offset",
+        "datetime_with_offset",
+        "latitude",
+        "longitude",
+        "altitude_m",
+        "duration_s",
+        "other"
+      ]
+    },
+    "timezone_status": {
+      "enum": [
+        "utc",
+        "offset_known",
+        "unknown",
+        "not_applicable"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "extraction_run_id",
+        "raw_tag",
+        "raw_value"
+      ],
+      "properties": {
+        "extraction_run_id": {
+          "type": "string",
+          "pattern": "^xr_[0-9a-f]{32}$"
+        },
+        "raw_tag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "raw_value": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "reliability_class": {
+      "$ref": "common.schema.json#/$defs/reliability_class"
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "uniqueItems": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "value_type": {
+            "enum": [
+              "decimal",
+              "latitude",
+              "longitude",
+              "altitude_m",
+              "duration_s"
+            ]
+          }
+        },
+        "required": [
+          "value_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "value": {
+            "$ref": "common.schema.json#/$defs/decimal"
+          }
+        }
+      }
+    }
+  ]
+}

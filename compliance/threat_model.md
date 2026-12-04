@@ -1,0 +1,31 @@
+# Threat model
+
+Version 0.1 (Phase 0). Scope: a single investigator workstation (Windows), local-first, with optional later server mode. Each threat lists the features that mitigate it. The table is checked automatically: every threat must name at least one feature, and every named feature must exist in `features.csv`.
+
+The workbench aims to make tampering **detectable**, not impossible. Anyone with administrative control of the workstation can delete or rewrite files. What they cannot do, without detection, is alter the content of recorded events once a checkpoint has been anchored externally, or forge another user's signature without that user's private key.
+
+## Assets
+
+- Original evidence objects and their derivatives.
+- The audit ledger (events, checkpoints, anchors).
+- Users' private signing keys.
+- Personal data contained in evidence.
+- The integrity of the software itself (its dependencies and build).
+
+## Threats
+
+| ID | Category | Threat | Mitigating features | Residual risk |
+|---|---|---|---|---|
+| TM-01 | Tampering | A stored evidence object is modified after acquisition | VAULT-01;VAULT-03;VAULT-04;LEDGER-10 | Detection only; the original content cannot be recovered if no copy exists |
+| TM-02 | Tampering | A ledger event is edited, reordered or removed in the middle of the log | LEDGER-01;LEDGER-02;LEDGER-08;LEDGER-10 | None beyond key compromise |
+| TM-03 | Tampering | The most recent events are truncated from the end of the log | LEDGER-04;LEDGER-05;LEDGER-10 | Events after the last anchored checkpoint cannot be proved complete; the verifier must say so |
+| TM-04 | Tampering | The whole log is rewritten from scratch with fresh signatures | LEDGER-03;LEDGER-05;LEDGER-09 | Undetectable for periods without an external anchor if the attacker holds the signing keys |
+| TM-05 | Spoofing | Someone records events under another user's identity | LEDGER-03;LEDGER-09 | Depends on protection of private keys |
+| TM-06 | Repudiation | A user denies having performed a recorded action | LEDGER-03;LEDGER-09 | Key sharing between users defeats attribution; policy must forbid it |
+| TM-07 | Information disclosure | Evidence containing personal data is read by an unauthorised person | VAULT-07;DP-01 | Phase 1 relies on operating-system access control only |
+| TM-08 | Elevation of privilege | A hostile file exploits a metadata parser | EXTRACT-01 | Isolation reduces but does not eliminate parser risk |
+| TM-09 | Tampering | A compromised or changed dependency alters results | GOV-02;GOV-06 | Hash-pinned lockfiles and SBOM arrive in later phases |
+| TM-10 | Repudiation | Material is deleted to avoid disclosure | VAULT-06;EXPORT-05 | A determined administrator can still delete files; the tombstone gap is visible to the verifier |
+| TM-11 | Tampering | The time-stamping authority is unavailable or later untrusted | LEDGER-05;LEDGER-06 | Dual anchoring planned (LEDGER-05B) |
+| TM-12 | Information disclosure | Investigators are exposed to graphic material without warning | SAFE-01 | Planned for Phase 5 |
+| TM-13 | Tampering | Undefined or malformed records enter the ledger | GOV-05;LEDGER-07 | None beyond schema gaps |

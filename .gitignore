@@ -1,0 +1,14 @@
+/build/
+/dist/
+*.egg-info/
+__pycache__/
+/.pytest_cache/
+/.hypothesis/
+/.venv/
+/venv/
+*.pyc
+# local case data must never be committed
+/cases/
+*.sqlite
+*.sqlite-journal
+*.pem

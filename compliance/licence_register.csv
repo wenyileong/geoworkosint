@@ -1,0 +1,20 @@
+component,licence_spdx,tier,usage,bundled,scope,phase_introduced,checked_on,notes
+cryptography,Apache-2.0 OR BSD-3-Clause,A,import,N,runtime,1,2026-12-05,Ed25519 signatures and hashing primitives
+jsonschema,MIT,A,import,N,runtime,0,2026-12-05,Record validation against project schemas
+rfc3161-client,Apache-2.0,A,import,N,optional:anchor,1,2026-12-05,RFC 3161 request building and token verification (Trail of Bits)
+pytest,MIT,A,import,N,test,0,2026-12-05,Test runner
+hypothesis,MPL-2.0,A,import,N,test,0,2026-12-05,Property-based testing
+rfc8785,Apache-2.0,A,import,N,test,1,2026-12-05,Test oracle for the first-party canonicaliser only
+ExifTool,GPL-1.0-or-later OR Artistic-1.0-Perl,B,subprocess,N,planned,2,2026-12-05,Primary metadata extractor; detect user-installed copy and record its hash
+MediaInfo,BSD-2-Clause,A,subprocess,N,planned,2,2026-12-05,Audio and video container metadata
+FFmpeg (ffprobe),LGPL-2.1-or-later OR GPL-2.0-or-later,B,subprocess,N,planned,2,2026-12-05,GPL applies if built with GPL components
+Apache Tika,Apache-2.0,A,subprocess,N,planned,2,2026-12-05,Run as local server; requires Java
+pikepdf,MPL-2.0,A,import,N,planned,2,2026-12-05,Open read-only; never save
+c2pa-python,MIT OR Apache-2.0,A,import,N,planned,2,2026-12-05,Read and validate C2PA manifests
+warcio,Apache-2.0,A,import,N,planned,2,2026-12-05,WARC capture
+yt-dlp,Unlicense,A,subprocess,N,planned,2,2026-12-05,Release binaries include code under other licences
+gallery-dl,GPL-2.0-only,B,subprocess,N,planned,2,2026-12-05,
+hachoir,GPL-2.0-or-later,B,subprocess,N,planned,2,2026-12-05,Optional secondary parser
+Sherloq,GPL-3.0-only,B,subprocess,N,planned,5,2026-12-05,External exploratory tool only
+exiv2,GPL-2.0-or-later,B,none,N,rejected,,2026-12-05,Not used; ExifTool covers the same ground
+PyMuPDF,AGPL-3.0-only,C,none,N,rejected,,2026-12-05,Not used because of AGPL terms

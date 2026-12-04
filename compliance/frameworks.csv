@@ -1,0 +1,14 @@
+framework_id,title,status_note,checked_on
+F1,Berkeley Protocol on Digital Open Source Investigations (OHCHR and Human Rights Center UC Berkeley),Released December 2020; UN edition 2022 (HR/PUB/20/2),2026-12-05
+F2,ISO/IEC 27037:2012 Guidelines for identification collection acquisition and preservation of digital evidence,Edition 1; recorded by ISO as reviewed and confirmed in 2018,2026-12-05
+F3,ISO/IEC 27041 and ISO/IEC 27042 (assurance of investigative methods; analysis and interpretation of digital evidence),Not yet checked against current text,
+F4,Forensic Science Regulator Code of Practice (England and Wales) under the Forensic Science Regulator Act 2021,Version 1 in force 2 October 2023 (withdrawn); version 2 published June 2025; in-force date of version 2 to be confirmed,2026-12-05
+F5,Disclosure regimes (CPIA 1996 in criminal cases; CPR PD 57AD in civil cases; England and Wales),Not yet checked against current text,
+F6,Evidence Act 1950 (Act 56) (Malaysia) ss 90A to 90C,Introduced by Evidence (Amendment) Act 1993; amended 2012,2026-12-05
+F7,International tribunal e-court formats (eg ICC e-Court Protocol),Not yet checked against current text,
+F8,UK GDPR / EU GDPR / Personal Data Protection Act 2010 (Malaysia),Not yet checked against current text,
+F9,RFC 3161 Time-Stamp Protocol,IETF standard,2026-12-05
+F10,RFC 9943 SCITT architecture,Proposed Standard June 2026,2026-12-05
+F11,C2PA Content Credentials specification,Current version to be confirmed,
+F12,RFC 8785 JSON Canonicalization Scheme,IETF informational RFC,2026-12-05
+F13,RFC 9162 Certificate Transparency Version 2.0 (Merkle tree hashing and proofs),IETF experimental RFC,2026-12-05
