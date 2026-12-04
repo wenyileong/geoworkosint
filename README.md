@@ -11,8 +11,9 @@ The full design is in [`docs/build-plan.md`](docs/build-plan.md). Development an
 | 0 | Specification and governance: schemas, requirements traceability, licence policy, threat model, method cards | Complete (0.1.0) |
 | 1 | Evidence vault, audit ledger, standalone verifier | Complete (0.2.0) |
 | 1+ | File management: inventory, moving and copying cases and objects safely | Complete (0.3.0) |
-| 2 | Acquisition and metadata extraction | Next |
-| 3 to 10 | Geometry, inference, media, acoustic, Doppler, reporting, hardening, external validation | Planned |
+| 2 | Acquisition and metadata extraction | Complete (0.4.0) |
+| 3 | Simulator and geometry core | Next |
+| 4 to 10 | inference, media, acoustic, Doppler, reporting, hardening, external validation | Planned |
 
 ## Repository layout
 
@@ -74,6 +75,28 @@ import_bundle("example.gwbundle", "C:/cases/example", receiver=me)  # ... and re
 ```
 
 Never copy a case folder by hand while you keep working in the original: two live copies fork the record. Use a handoff (move) or a copy (read-only).
+
+## Extracting metadata (Phase 2)
+
+Install the optional tools you want to use: ExifTool, MediaInfo and FFmpeg (separate programs), `pip install -e ".[extract]"` for pikepdf, c2pa-python and warcio, and optionally yt-dlp, gallery-dl and a local Apache Tika server.
+
+```python
+from geoworkosint.extract.runner import extract
+from geoworkosint.extract.adapters.exiftool import ExifToolAdapter
+from geoworkosint.extract.adapters.mediainfo import MediaInfoAdapter
+from geoworkosint.extract.adapters.ffprobe import FFprobeAdapter
+from geoworkosint.extract.checks import consistency_report
+from geoworkosint.acquire import capture_web, download_platform
+
+for adapter in (ExifToolAdapter(), MediaInfoAdapter(), FFprobeAdapter()):
+    extract(case, sha, adapter)                 # raw output, run record and assertions, all logged
+report = consistency_report(case, sha)          # flags where the tools disagree
+
+capture_web(case, "https://example.org/page")   # WARC of the full HTTP exchange
+download_platform(case, url, "yt-dlp")          # media plus platform metadata as claims
+```
+
+Metadata is recorded as claims by a source, never as fact.
 
 ## Design rules in brief
 

@@ -23,11 +23,11 @@ LEDGER-07,ledger,1,Implemented,Defined event types covering ingest view tombston
 LEDGER-08,ledger,1,Implemented,Append-only SQLite store with triggers plus JSON Lines mirror
 LEDGER-09,ledger,1,Implemented,Key creation and revocation as signed ledger events
 LEDGER-10,ledger,1,Implemented,Standalone verifier with human-readable and JSON reports
-ACQ-01,acquisition,2,Planned,Acquisition events record operator method tool version binary hash and parameters
-EXTRACT-01,extraction,2,Planned,Sandboxed extractor workers with before-and-after hash checks
-EXTRACT-02,extraction,2,Planned,Raw extractor output stored as derivative objects
-EXTRACT-03,extraction,2,Planned,Normaliser producing metadata assertions with reliability classes
-EXTRACT-04,extraction,2,Planned,Cross-extractor consistency and anomaly flags
+ACQ-01,acquisition,2,Implemented,Acquisition events record operator method tool version binary hash and parameters
+EXTRACT-01,extraction,2,Implemented,Sandboxed extractor workers with before-and-after hash checks
+EXTRACT-02,extraction,2,Implemented,Raw extractor output stored as derivative objects
+EXTRACT-03,extraction,2,Implemented,Normaliser producing metadata assertions with reliability classes
+EXTRACT-04,extraction,2,Implemented,Cross-extractor consistency and anomaly flags
 INFER-01,inference,4,Planned,Credible regions and diagnostics for every model run
 INFER-06,inference,4,Planned,Deterministic seeded model runs with hashed posteriors
 REVIEW-01,review,8,Planned,Four-eyes review workflow recorded as ledger events
@@ -47,3 +47,6 @@ CUSTODY-05,custody,1,Implemented,Single-file bundles for transfer between device
 CUSTODY-06,custody,1,Implemented,Verifier rules for handoffs and copies plus ledger comparison that detects forks
 CUSTODY-07,custody,1,Implemented,Transfer of individual objects between cases with object.export and received ingest events
 CUSTODY-08,custody,1,Implemented,Cross-case provenance check of received objects against the exporting case
+EXTRACT-05,extraction,2,Implemented,Adapters for ExifTool MediaInfo ffprobe pikepdf c2pa-python and a loopback-only Tika server
+ACQ-02,acquisition,2,Implemented,Web capture recording the full HTTP exchange as WARC with the body as a derivative
+ACQ-03,acquisition,2,Implemented,Platform downloads with yt-dlp or gallery-dl recording media and platform metadata as platform-supplied claims

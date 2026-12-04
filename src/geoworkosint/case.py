@@ -47,6 +47,10 @@ class CaseIntegrityError(CaseError):
         super().__init__(f"case failed verification ({len(fails)} failure(s)); first: {fails[0].code}: {fails[0].message}")
 
 
+def new_event_id() -> str:
+    return "ev_" + uuid.uuid4().hex
+
+
 def utc_now() -> str:
     now = datetime.now(timezone.utc)
     return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
@@ -171,14 +175,16 @@ class Case:
 
     def _append(self, etype: str, *, params: dict[str, Any] | None = None,
                 inputs: list[dict[str, str]] | None = None, outputs: list[dict[str, str]] | None = None,
-                tool: dict[str, Any] | None = None, justification: str = "") -> dict[str, Any]:
+                tool: dict[str, Any] | None = None, justification: str = "",
+                event_id: str | None = None) -> dict[str, Any]:
         signer = self.signer
+        event_id = event_id or new_event_id()
 
         def build(seq: int, prev_hash: str, store: LedgerStore) -> dict[str, Any]:
             event: dict[str, Any] = {
                 "schema": SCHEMA_TAG,
                 "seq": seq,
-                "event_id": "ev_" + uuid.uuid4().hex,
+                "event_id": event_id,
                 "case_id": self.case_id,
                 "type": etype,
                 "actor": {"user_id": signer.user_id, "key_id": signer.key_id},
@@ -210,16 +216,17 @@ class Case:
     # -------------------------------------------------------------- evidence
 
     def ingest(self, path: Path | str, method: str = "local_import", source_url: str | None = None,
-               justification: str = "") -> dict[str, Any]:
+               justification: str = "", tool: dict[str, Any] | None = None,
+               original_name: str | None = None) -> dict[str, Any]:
         path = Path(path)
         stored = self.vault.put_file(path)
-        params: dict[str, Any] = {"method": method, "original_name": path.name,
+        params: dict[str, Any] = {"method": method, "original_name": original_name or path.name,
                                   "size_bytes": stored.size_bytes, "sha3_256": stored.sha3_256}
         if source_url is not None:
             params["source_url"] = source_url
         with self._undo_if_unlogged(stored):
             return self._append("ingest", params=params, outputs=[{"sha256": stored.sha256, "role": "original"}],
-                                justification=justification)
+                                justification=justification, tool=tool)
 
     def derive(self, parents: list[str], data: bytes, tool: dict[str, Any], role: str,
                justification: str = "") -> dict[str, Any]:
@@ -230,6 +237,26 @@ class Case:
             return self._append("derive", inputs=[{"sha256": s, "role": "parent"} for s in parents],
                                 outputs=[{"sha256": stored.sha256, "role": role}], tool=tool,
                                 justification=justification)
+
+    def derive_many(self, parents: list[str], outputs: list[tuple[bytes, str]], tool: dict[str, Any],
+                    params: dict[str, Any] | None = None, justification: str = "",
+                    event_id: str | None = None) -> dict[str, Any]:
+        """Record one transformation that produces several objects (eg raw output plus a record)."""
+        for sha in parents:
+            self._verified(sha, "derive")
+        stored = [self.vault.put_bytes(data) for data, _ in outputs]
+        try:
+            return self._append(
+                "derive",
+                inputs=[{"sha256": s, "role": "parent"} for s in parents],
+                outputs=[{"sha256": st.sha256, "role": role} for st, (_, role) in zip(stored, outputs)],
+                tool=tool, params=params, justification=justification, event_id=event_id,
+            )
+        except BaseException:
+            for st in stored:
+                if not st.already_present and self.vault.exists(st.sha256):
+                    self.vault.remove(st.sha256)
+            raise
 
     @contextmanager
     def _undo_if_unlogged(self, stored: StoredObject) -> Iterator[None]:

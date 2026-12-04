@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0 (Phase 2: acquisition and metadata extraction)
+
+- `geoworkosint.extract`: extractors run as separate processes on a working copy in a fresh folder, with a scrubbed environment, proxies pointed at a closed port, a time limit and (on POSIX) resource limits; the copy is hashed before and after.
+- Adapters: ExifTool, MediaInfo and ffprobe (run as separate programs), pikepdf and c2pa-python (run in a separate `python -I` process), and Apache Tika through a server on the loopback interface only.
+- Every extraction stores the raw output byte for byte and an extraction-run record (tool, version, program hash, arguments, outcome, isolation) in one ledger event; a second event stores the normalised assertion set, each assertion tracing to its raw tag and value.
+- Fixed vocabulary of canonical keys; exact decimal strings (never floats); time-zone status and reliability class on every assertion; flags for ambiguous time zones, null-island coordinates, software processing, edit history and invalid content credentials.
+- Consistency checks across extractors (rounding tolerance, time-zone differences versus real conflicts, GPS versus camera clock, implausible dates, capture after upload), recorded as a report in the case.
+- `geoworkosint.acquire`: web capture as WARC with the response body as a derivative; platform downloads with yt-dlp or gallery-dl recording the tool, version, program hash and command line, with platform metadata kept as `platform_supplied` claims.
+- Compliance: Phase 2 features and requirements implemented; licence register updated (pikepdf, c2pa-python and warcio as the `extract` extra; ExifTool, MediaInfo, FFmpeg, Tika, yt-dlp and gallery-dl as external programs); threats TM-16 and TM-17; method card for metadata extraction.
+- Findings while building Phase 2:
+  - ExifTool's System:* tags describe the temporary working copy, not the evidence; they are now ignored so that file-system times of the copy are never mistaken for evidence.
+  - Tools wrote the same instant with different fractional seconds ("07Z" and "07.000000Z"), which would have produced false conflicts; fractions are now normalised.
+  - ExifTool rounds coordinates read from some video location atoms to five decimal places, which differs from the ISO 6709 value by up to about one metre; a rounding tolerance separates this from real disagreement.
+  - The pikepdf library rewrites XMP metadata whenever a file is saved, so PDF parsing opens files read-only in a separate process and never saves.
+
 ## 0.3.0 (file management: inventory and custody transfers)
 
 - `geoworkosint.inventory`: read-only schedule of every object in a case with its provenance, status, integrity and use history (views, derivations, exports, tombstones), CSV export, lookup of outside files by content, and a list of vault objects no event accounts for.

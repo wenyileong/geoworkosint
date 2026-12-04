@@ -123,9 +123,11 @@ def test_detects_orphan_test_id(repo):
 
 def test_requires_tests_for_next_phase_requirements(repo):
     """Covers: T-GOV-002"""
-    edit(repo / "compliance/rtm.csv", "ACQ-01;EXTRACT-01,T-ACQ-001;T-EXTRACT-001,Planned", "ACQ-01;EXTRACT-01,,Planned")
-    r = compliance.Report(); compliance.check_traceability(repo, r, current_phase=1)
-    assert "rtm-no-test" in codes(r)
+    # R-025 (inference, phase 4) has no tests yet: fine now, an error once phase 3 is current.
+    r = compliance.Report(); compliance.check_traceability(repo, r, current_phase=2)
+    assert not any(f.code == "rtm-no-test" and "R-025" in f.message for f in r.findings)
+    r = compliance.Report(); compliance.check_traceability(repo, r, current_phase=3)
+    assert any(f.code == "rtm-no-test" and "R-025" in f.message for f in r.findings)
 
 
 def test_coverage_marker_must_be_on_a_covers_line(repo):

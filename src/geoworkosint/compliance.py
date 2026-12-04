@@ -62,7 +62,7 @@ TIER_ORDER = {"A": 0, "B": 1, "C": 2}
 USAGES = {"import", "subprocess", "test-only", "none"}
 PERMISSIVE = {
     "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "MPL-2.0", "Unlicense",
-    "ISC", "PSF-2.0", "0BSD", "Zlib",
+    "ISC", "PSF-2.0", "0BSD", "Zlib", "MIT-CMU", "HPND",
 }
 COPYLEFT_PREFIXES = ("GPL-", "LGPL-")
 COPYLEFT_EXACT = {"Artistic-1.0-Perl", "Artistic-1.0", "Artistic-2.0"}

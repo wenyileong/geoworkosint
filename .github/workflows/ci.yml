@@ -21,9 +21,46 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - name: Install extraction tools (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libimage-exiftool-perl mediainfo ffmpeg
+      - name: Install extraction tools (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: choco install -y --no-progress exiftool ffmpeg mediainfo-cli
       - name: Install
-        run: python -m pip install -e ".[test,anchor]"
+        run: |
+          python -m pip install -e ".[test,anchor,extract]"
+          python -m pip install yt-dlp gallery-dl
+      - name: Tools found
+        shell: bash
+        run: |
+          for t in exiftool ffprobe ffmpeg mediainfo openssl yt-dlp gallery-dl; do printf '%s: ' "$t"; command -v "$t" || echo "not found (tests needing it are skipped)"; done
       - name: Tests
-        run: python -m pytest -q
+        run: python -m pytest -q -rs
       - name: Compliance checker
         run: python -m geoworkosint.compliance .
+
+  tika:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Start a local Tika server
+        run: |
+          curl -sSfLo tika-server.jar https://repo1.maven.org/maven2/org/apache/tika/tika-server-standard/3.2.3/tika-server-standard-3.2.3.jar
+          nohup java -jar tika-server.jar --host 127.0.0.1 --port 9998 > tika.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:9998/version && break; sleep 2; done
+      - name: Install
+        run: python -m pip install -e ".[test,extract]"
+      - name: Tika tests
+        env:
+          GWO_TIKA_URL: http://127.0.0.1:9998
+          GWO_TIKA_JAR: tika-server.jar
+        run: python -m pytest -q -rs tests/test_phase2_adapters.py -k tika

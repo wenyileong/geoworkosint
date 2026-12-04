@@ -31,3 +31,5 @@ The workbench aims to make tampering **detectable**, not impossible. Anyone with
 | TM-13 | Tampering | Undefined or malformed records enter the ledger | GOV-05;LEDGER-07 | None beyond schema gaps |
 | TM-14 | Tampering | Material is altered or lost while a case is moved between folders or devices | CUSTODY-02;CUSTODY-04;CUSTODY-05 | A bundle intercepted and replaced wholesale is detected only against an external witness or anchor |
 | TM-15 | Repudiation | Two copies of a case are both extended, so neither record is complete | CUSTODY-01;CUSTODY-03;CUSTODY-06 | A determined user can strip protections; the fork is then detectable by comparison, not prevented |
+| TM-16 | Information disclosure | An extractor or parsing service sends evidence to a remote server | EXTRACT-01;EXTRACT-05 | Proxy blackholing deters well-behaved tools only; a firewall rule is planned for hardening |
+| TM-17 | Tampering | Embedded or platform metadata is forged and taken as fact | EXTRACT-03;EXTRACT-04 | Flags inform the reviewer; they cannot prove authenticity |

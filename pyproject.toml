@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "geoworkosint"
-version = "0.3.0"
+version = "0.4.0"
 description = "Evidence-grade OSINT geolocation workbench with a verifiable audit trail"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,10 +16,16 @@ dependencies = [
 
 [project.optional-dependencies]
 anchor = ["rfc3161-client>=1.0"]
+extract = [
+    "pikepdf>=9",
+    "c2pa-python>=0.39",
+    "warcio>=1.7",
+]
 test = [
     "pytest>=8",
     "hypothesis>=6",
     "rfc8785>=0.1.4",
+    "pillow>=10",
 ]
 
 [project.scripts]

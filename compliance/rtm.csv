@@ -19,10 +19,10 @@ R-017,F4,Quality records,Third-party components and their licences must be recor
 R-018,F1,Digital security,Threats to the integrity and confidentiality of the investigation must be identified and mitigated,GOV-03,T-GOV-007,Verified,
 R-019,F4,Competence and governance,Development practice for software used in forensic work must be documented,GOV-06,T-GOV-008,Verified,
 R-020,F6,s 90A,Exports must document that the producing computer system was in ordinary use and in proper working order,EXPORT-04;LEDGER-07,T-LEDGER-012,Planned,Depends on incident and configuration events in the ledger
-R-021,F2,Acquisition,Acquisition must record the method tool version and parameters used,ACQ-01;EXTRACT-01,T-ACQ-001;T-EXTRACT-001,Planned,
-R-022,F2,Acquisition,Derived material must be linked to its source and the transformation applied,VAULT-05;EXTRACT-02,T-VAULT-007;T-EXTRACT-004,Planned,Vault part implemented in Phase 1
-R-023,F11,Content credentials,Provenance manifests on ingested media must be read and their validation state recorded,EXTRACT-03,T-EXTRACT-002,Planned,
-R-024,F3,Analysis and interpretation,Embedded metadata must be recorded with its source and reliability rather than treated as fact,EXTRACT-03;EXTRACT-04,T-EXTRACT-003,Planned,
+R-021,F2,Acquisition,Acquisition must record the method tool version and parameters used,ACQ-01;EXTRACT-01,T-ACQ-001;T-EXTRACT-001,Implemented,
+R-022,F2,Acquisition,Derived material must be linked to its source and the transformation applied,VAULT-05;EXTRACT-02,T-VAULT-007;T-EXTRACT-002,Implemented,
+R-023,F11,Content credentials,Provenance manifests on ingested media must be read and their validation state recorded,EXTRACT-03;EXTRACT-05,T-EXTRACT-002;T-EXTRACT-005,Implemented,
+R-024,F3,Analysis and interpretation,Embedded metadata must be recorded with its source and reliability rather than treated as fact,EXTRACT-03;EXTRACT-04,T-EXTRACT-003;T-EXTRACT-004,Implemented,
 R-025,F4,Validation,Analytical results must state uncertainty and be reproducible,INFER-01;INFER-06,,Planned,
 R-026,F4,Review,Findings must be reviewed by a second competent person before being finalised,REVIEW-01,,Planned,
 R-027,F7,Export,Exports must carry metadata in a form a tribunal can ingest,EXPORT-01;REPORT-01,,Planned,
@@ -34,3 +34,5 @@ R-032,F1,Chain of custody,Each transfer of custody must be recorded attributed a
 R-033,F2,Preservation,Moving or copying material must not alter it and must be checked before the copy is relied upon,CUSTODY-02;CUSTODY-04,T-CUSTODY-002;T-CUSTODY-004;T-CUSTODY-006,Implemented,
 R-034,F2,Preservation,Copies must be distinguishable from the working original and the record must not fork undetected,CUSTODY-03;CUSTODY-06,T-CUSTODY-003;T-CUSTODY-005,Implemented,
 R-035,F2,Acquisition,Material received from another investigation must carry verifiable provenance to its source record,CUSTODY-07;CUSTODY-08,T-CUSTODY-007;T-CUSTODY-008,Implemented,
+R-036,F2,Acquisition,Material obtained online must be captured with a record of the exchange and the tool used,ACQ-02;ACQ-03,T-ACQ-001,Implemented,
+R-037,F3,Analysis and interpretation,Metadata must be read with established tools whose versions are recorded and readings from different tools must be compared,EXTRACT-05;EXTRACT-04,T-EXTRACT-005;T-EXTRACT-004,Implemented,

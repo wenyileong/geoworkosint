@@ -1,0 +1,1 @@
+"""Adapters for individual extractors."""
