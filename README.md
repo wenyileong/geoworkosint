@@ -1,5 +1,7 @@
 # geoworkosint
 
+<img src="packaging/icon/geoworkosint.svg" alt="GeoWork OSINT icon" width="72" align="right">
+
 An evidence-grade workbench for open-source geolocation and chronolocation, built around one principle: every location estimate must be traceable, reproducible and open to challenge.
 
 The full design is in [`docs/build-plan.md`](docs/build-plan.md). Development and validation use synthetic data only; no real case or dataset is used.
@@ -12,8 +14,9 @@ The full design is in [`docs/build-plan.md`](docs/build-plan.md). Development an
 | 1 | Evidence vault, audit ledger, standalone verifier | Complete (0.2.0) |
 | 1+ | File management: inventory, moving and copying cases and objects safely | Complete (0.3.0) |
 | 2 | Acquisition and metadata extraction | Complete (0.4.0) |
-| 3 | Simulator and geometry core | Next |
-| 4 to 10 | inference, media, acoustic, Doppler, reporting, hardening, external validation | Planned |
+| 3 | Simulator, geometry core (M1) and the local interface | Complete (0.5.0) |
+| 4 | Inference engine | Next |
+| 5 to 10 | media, acoustic, Doppler, reporting, hardening, external validation | Planned |
 
 ## Repository layout
 
@@ -30,7 +33,7 @@ tests/                       test suite (each test declares the requirement test
 Python 3.11 or later.
 
 ```
-python -m pip install -e ".[test]"
+python -m pip install -e ".[test,geo]"
 python -m pytest
 python -m geoworkosint.compliance .
 ```
@@ -97,6 +100,41 @@ download_platform(case, url, "yt-dlp")          # media plus platform metadata a
 ```
 
 Metadata is recorded as claims by a source, never as fact.
+
+## Geometry and scenarios (Phase 3)
+
+`geoworkosint.geo` wraps GeographicLib and pyproj: WGS84 positions, azimuths from true north, distances along the ellipsoid and a local east-north-up frame, with `decimal_str` as the only way a computed number enters a record. `geoworkosint.sim` generates seeded scenarios with a hidden truth (the same seed always gives the same file, named by its SHA-256), and `geoworkosint.modules.GeometryModule` (M1) turns bearings into a likelihood: resection or intersection, bearings from true north or from a camera's axis with the heading integrated out, a gross-error model and uncertain known points.
+
+```python
+from geoworkosint.sim import generate, fit_scenario
+from geoworkosint.sim.calibration import field_summary
+
+scenario = generate("geometry", seed=7, params={"points": 5, "sigma_deg": "1", "outlier_probability": "0.05"})
+fit = fit_scenario(scenario)          # coarse then fine grid, uniform prior
+print(field_summary(fit["field"]), fit["field"].digest())
+```
+
+Calibration (`run_calibration`, or `python scripts/calibrate_m1.py`) checks that the 50 and 95 per cent regions contain the truth as often as they claim. The recorded evidence is in [`docs/validation/m1_calibration.json`](docs/validation/m1_calibration.json); the method card is [`compliance/method_cards/m1-geometry.md`](compliance/method_cards/m1-geometry.md).
+
+## The interface
+
+```
+python -m pip install -e ".[geo]"
+python -m geoworkosint.ui          # or: geoworkosint-ui
+```
+
+The interface opens in your browser and runs entirely on your computer: the server listens on `127.0.0.1` only (from port 8767, beside JAF Rule Bench on 8765 and the International Tax Network Lab on 8766), checks the `Host` header, needs a per-session token for every action and sends a strict Content Security Policy. It follows the research suite's look (the indigo icon with this tool's sky-blue nodes, the Lab's colours and layout, light and dark themes) and its conventions: British English and Simplified Chinese (`src/geoworkosint/ui/web/locales`, with fallback; add a language by copying `en-GB.json`), and Plain English and Technical reading modes.
+
+| Page | What it does |
+|---|---|
+| Overview | Version, phase, modules, libraries, and the extractors found, with the program behind any launcher |
+| Scenario workbench | Generate or open a scenario, see the likelihood, the 50 and 95 per cent regions and the bearings on a map, reveal the truth, download the scenario file |
+| Calibration | Run many scenarios in the background (with progress and cancel) and compare stated with observed coverage |
+| Geodesy | Distance and azimuths between two points; the point reached along an azimuth |
+| Case check | Verify a case folder and list its objects, read-only |
+| Methods | The method cards |
+
+Every chart is drawn by one runtime (`ui/web/plot.js`), so every chart behaves alike: wheel or pinch zoom on both axes or one, drag to pan, shift-drag to zoom to a box, double-click or Reset, typed axis ranges, a logarithmic scale where every value is positive, legend entries that hide or show a layer, a resizable frame and full screen, keyboard control, and download as PNG, SVG or CSV. Maps keep equal scales on both axes.
 
 ## Design rules in brief
 

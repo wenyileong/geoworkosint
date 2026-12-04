@@ -30,12 +30,14 @@ jobs:
         run: choco install -y --no-progress exiftool ffmpeg mediainfo-cli
       - name: Install
         run: |
-          python -m pip install -e ".[test,anchor,extract]"
+          python -m pip install -e ".[test,anchor,extract,geo]"
           python -m pip install yt-dlp gallery-dl
       - name: Tools found
         shell: bash
         run: |
           for t in exiftool ffprobe ffmpeg mediainfo openssl yt-dlp gallery-dl; do printf '%s: ' "$t"; command -v "$t" || echo "not found (tests needing it are skipped)"; done
+      - name: Programs behind any launchers
+        run: python -c "import json; from geoworkosint.ui.api import about; print(json.dumps(about()['tools'], indent=1))"
       - name: Tests
         run: python -m pytest -q -rs
       - name: Compliance checker

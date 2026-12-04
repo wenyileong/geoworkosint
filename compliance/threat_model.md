@@ -33,3 +33,5 @@ The workbench aims to make tampering **detectable**, not impossible. Anyone with
 | TM-15 | Repudiation | Two copies of a case are both extended, so neither record is complete | CUSTODY-01;CUSTODY-03;CUSTODY-06 | A determined user can strip protections; the fork is then detectable by comparison, not prevented |
 | TM-16 | Information disclosure | An extractor or parsing service sends evidence to a remote server | EXTRACT-01;EXTRACT-05 | Proxy blackholing deters well-behaved tools only; a firewall rule is planned for hardening |
 | TM-17 | Tampering | Embedded or platform metadata is forged and taken as fact | EXTRACT-03;EXTRACT-04 | Flags inform the reviewer; they cannot prove authenticity |
+| TM-18 | Elevation of privilege | Another website or another machine drives the local interface | UI-01 | A malicious program already running as the same user can read the session token from the page |
+| TM-19 | Tampering | An analytical method states less uncertainty than it has, so results are overtrusted | SIM-02;MOD-01 | Calibration holds for the simulated error models only; real errors may differ |

@@ -1,0 +1,162 @@
+{
+ "application_version": "0.4.1",
+ "module": "M1_geometry",
+ "module_version": "1.0.0",
+ "libraries": {
+  "geographiclib": "2.1",
+  "pyproj": "3.8.0",
+  "numpy": "2.5.3"
+ },
+ "first_seed": 1000,
+ "cases": {
+  "resection_true_north": {
+   "params": {},
+   "runs": 400,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 191,
+     "share": 0.4775,
+     "band": [
+      0.425,
+      0.575
+     ]
+    },
+    "0.95": {
+     "contained": 379,
+     "share": 0.9475,
+     "band": [
+      0.9173,
+      0.9827
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0445,
+   "ks_critical_1pct": 0.0815,
+   "median_error_m": 26.91,
+   "seconds": 29.4
+  },
+  "intersection_true_north": {
+   "params": {
+    "mode": "intersection"
+   },
+   "runs": 400,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 191,
+     "share": 0.4775,
+     "band": [
+      0.425,
+      0.575
+     ]
+    },
+    "0.95": {
+     "contained": 379,
+     "share": 0.9475,
+     "band": [
+      0.9173,
+      0.9827
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0445,
+   "ks_critical_1pct": 0.0815,
+   "median_error_m": 26.91,
+   "seconds": 28.9
+  },
+  "resection_outliers_0.1": {
+   "params": {
+    "outlier_probability": "0.1"
+   },
+   "runs": 400,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 206,
+     "share": 0.515,
+     "band": [
+      0.425,
+      0.575
+     ]
+    },
+    "0.95": {
+     "contained": 378,
+     "share": 0.945,
+     "band": [
+      0.9173,
+      0.9827
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0508,
+   "ks_critical_1pct": 0.0815,
+   "median_error_m": 31.77,
+   "seconds": 28.4
+  },
+  "resection_point_sigma_50m": {
+   "params": {
+    "point_sigma_m": "50"
+   },
+   "runs": 400,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 208,
+     "share": 0.52,
+     "band": [
+      0.425,
+      0.575
+     ]
+    },
+    "0.95": {
+     "contained": 386,
+     "share": 0.965,
+     "band": [
+      0.9173,
+      0.9827
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0471,
+   "ks_critical_1pct": 0.0815,
+   "median_error_m": 48.63,
+   "seconds": 28.7
+  },
+  "resection_image_axes": {
+   "params": {
+    "frame": "image_axes",
+    "sigma_deg": "2"
+   },
+   "runs": 200,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 95,
+     "share": 0.475,
+     "band": [
+      0.3939,
+      0.6061
+     ]
+    },
+    "0.95": {
+     "contained": 188,
+     "share": 0.94,
+     "band": [
+      0.9038,
+      0.9962
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0634,
+   "ks_critical_1pct": 0.1153,
+   "median_error_m": 58.16,
+   "seconds": 181.0
+  }
+ }
+}

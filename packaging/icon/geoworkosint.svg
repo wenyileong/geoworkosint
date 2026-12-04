@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="GeoWork OSINT">
+  <rect width="1024" height="1024" rx="220" fill="#4338CA"/>
+  <circle cx="512" cy="540" r="158" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-width="22" stroke-dasharray="51.3 31.4"/>
+  <g stroke="#FFFFFF" stroke-linecap="round" stroke-width="34"><line x1="262" y1="300" x2="512" y2="540"/><line x1="762" y1="300" x2="512" y2="540"/><line x1="512" y1="830" x2="512" y2="540"/></g>
+  <circle cx="512" cy="540" r="64" fill="#FFFFFF"/><circle cx="512" cy="540" r="30" fill="#4338CA"/>
+  <circle cx="262" cy="300" r="112" fill="#FFFFFF"/><circle cx="262" cy="300" r="78" fill="#0EA5E9"/><circle cx="762" cy="300" r="112" fill="#FFFFFF"/><circle cx="762" cy="300" r="78" fill="#0EA5E9"/><circle cx="512" cy="830" r="112" fill="#FFFFFF"/><circle cx="512" cy="830" r="78" fill="#0EA5E9"/>
+</svg>

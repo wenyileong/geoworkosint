@@ -1,0 +1,353 @@
+"""Everything the interface can do, as plain functions that return JSON-ready values.
+
+The server (``ui.server``) only routes requests here, so the same functions can be called from tests or
+the command line. Nothing here writes to a case: Phase 3's interface reads cases (verification and the
+schedule of objects) and works on synthetic scenarios, which live in memory until the user downloads
+them.
+"""
+
+from __future__ import annotations
+
+import importlib.metadata as md
+import platform
+import sys
+import threading
+import uuid
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any, Callable
+
+import numpy as np
+
+from .. import CURRENT_PHASE, __version__
+from ..geo import GeoPoint, LocalFrame, decimal_str, direct, inverse
+from ..geo.frames import FrameError
+from ..modules import GeometryModule, InputError
+from ..sim import credible_mask, fit_scenario, generate, run_calibration
+from ..sim.calibration import LEVELS, truth_level
+from ..sim.scenario import GEOMETRY_DEFAULTS, Scenario, load_scenario
+from . import i18n
+
+M1 = GeometryModule()
+MAX_SEEDS = 2000
+
+
+class ApiError(Exception):
+    """A request the API refuses. ``code`` is translated in the interface (``error.<code>``)."""
+
+    def __init__(self, code: str, message: str, status: int = 400, **params: Any):
+        super().__init__(message)
+        self.code, self.message, self.status, self.params = code, message, status, params
+
+    def as_dict(self) -> dict:
+        return {"error": self.code, "message": self.message, "params": self.params}
+
+
+def _num(value: Any, name: str, lo: float | None = None, hi: float | None = None) -> float:
+    try:
+        x = float(Decimal(str(value)))
+    except (InvalidOperation, ValueError, TypeError):
+        raise ApiError("not_a_number", f"{name} is not a number", field=name) from None
+    if not np.isfinite(x) or (lo is not None and x < lo) or (hi is not None and x > hi):
+        raise ApiError("out_of_range", f"{name} is out of range", field=name, lo=lo, hi=hi)
+    return x
+
+
+# --------------------------------------------------------------------------- about
+def _version(dist: str) -> str | None:
+    try:
+        return md.version(dist)
+    except md.PackageNotFoundError:
+        return None
+
+
+def about() -> dict:
+    import pyproj
+    from ..extract import tools
+    found = []
+    for name, exe, args in (("exiftool", "exiftool", ("-ver",)), ("ffprobe", "ffprobe", ("-version",)),
+                            ("mediainfo", "mediainfo", ("--Version",))):
+        info = tools.discover(name, exe, args)
+        found.append({"name": name, "found": info is not None,
+                      "version": info.version if info else None, "path": info.path if info else None,
+                      "sha256": info.binary_sha256 if info else None,
+                      "launcher": info.launcher.record() | {"path": info.launcher.path} if info and info.launcher else None})
+    return {
+        "application": "geoworkosint", "version": __version__, "phase": CURRENT_PHASE,
+        "python": platform.python_version(), "platform": platform.platform(),
+        "libraries": {"geographiclib": _version("geographiclib"), "pyproj": _version("pyproj"),
+                      "proj": pyproj.proj_version_str, "numpy": _version("numpy"), "cryptography": _version("cryptography")},
+        "tools": found,
+        "modules": [{"name": M1.name, "version": M1.version, "method_card": M1.method_card}],
+    }
+
+
+# --------------------------------------------------------------------------- geodesy calculator
+def geodesic_inverse(body: dict) -> dict:
+    try:
+        p = GeoPoint(_num(body.get("lat1"), "lat1", -90, 90), _num(body.get("lon1"), "lon1", -180, 180))
+        q = GeoPoint(_num(body.get("lat2"), "lat2", -90, 90), _num(body.get("lon2"), "lon2", -180, 180))
+    except FrameError as exc:
+        raise ApiError("position_invalid", str(exc)) from None
+    line = inverse(p, q)
+    return {"distance_m": decimal_str(line.distance_m, 3), "azimuth1_deg": decimal_str(line.azimuth1_deg, 6),
+            "azimuth2_deg": decimal_str(line.azimuth2_deg, 6),
+            "frames": {"position": "WGS84 (EPSG:4326)", "azimuth": "true_north", "distance": "metre, ellipsoid"}}
+
+
+def geodesic_direct(body: dict) -> dict:
+    p = GeoPoint(_num(body.get("lat"), "lat", -90, 90), _num(body.get("lon"), "lon", -180, 180))
+    q, azi2 = direct(p, _num(body.get("azimuth"), "azimuth", -360, 360), _num(body.get("distance"), "distance", 0, 20_000_000))
+    return {"lat_deg": decimal_str(q.lat_deg, 9), "lon_deg": decimal_str(q.lon_deg, 9), "azimuth2_deg": decimal_str(azi2, 6)}
+
+
+# --------------------------------------------------------------------------- scenarios
+SCENARIO_FIELDS = {"mode": ("resection", "intersection"), "frame": ("true_north", "image_axes")}
+
+
+def _scenario_params(body: dict) -> tuple[int, dict]:
+    seed = body.get("seed", 1)
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2 ** 53:
+        raise ApiError("seed_invalid", "seed must be a whole number from 0")
+    raw = body.get("params") or {}
+    p: dict[str, Any] = {}
+    for k, allowed in SCENARIO_FIELDS.items():
+        if k in raw:
+            if raw[k] not in allowed:
+                raise ApiError("out_of_range", f"{k} must be one of {allowed}", field=k)
+            p[k] = raw[k]
+    limits = {"points": (2, 30), "min_distance_m": (10, 100_000), "max_distance_m": (10, 100_000),
+              "sigma_deg": (0.01, 30), "outlier_probability": (0, 0.5), "point_sigma_m": (0, 1000)}
+    for k, (lo, hi) in limits.items():
+        if k in raw:
+            x = _num(raw[k], k, lo, hi)
+            p[k] = int(x) if k == "points" else decimal_str(x, 6)
+    if p.get("frame") == "image_axes" and p.get("mode", "resection") != "resection":
+        raise ApiError("relative_needs_resection", "image-axes bearings are only used for resection")
+    lo_d = float(p.get("min_distance_m", GEOMETRY_DEFAULTS["min_distance_m"]))
+    hi_d = float(p.get("max_distance_m", GEOMETRY_DEFAULTS["max_distance_m"]))
+    if lo_d > hi_d:
+        raise ApiError("distance_order", "the smallest distance is larger than the largest")
+    return seed, p
+
+
+def _round_list(a: np.ndarray, places: int) -> list:
+    return np.round(np.asarray(a, dtype=float), places).ravel().tolist()
+
+
+def _image_layer(grid, values: np.ndarray, frame: LocalFrame) -> dict:
+    """A grid's values for drawing, in metres east and north of ``frame``'s origin."""
+    lat, lon = grid.latlon()
+    e, n, _ = frame.to_enu(lat, lon)
+    half = grid.step_m / 2
+    return {"x0": float(e.min()) - half, "x1": float(e.max()) + half, "y0": float(n.min()) - half,
+            "y1": float(n.max()) + half, "cols": grid.shape[1], "rows": grid.shape[0], "values": _round_list(values, 5)}
+
+
+def scenario_view(sc: Scenario, *, fit: bool = True) -> dict:
+    """A scenario for the interface: observations, issues, and the fitted likelihood in a local frame.
+
+    Coordinates for drawing are metres east and north of the mean of the known points; positions are
+    also given as WGS84 decimals. The truth is included (the interface hides it until asked).
+    """
+    obs = sc.observations
+    issues = [i.as_dict() for i in M1.validate_inputs(obs, sc.module_params)]
+    pts = [o for o in obs if o["kind"] == "position"]
+    gp = [GeoPoint.from_record(o["value"]) for o in pts]
+    origin = GeoPoint(float(np.mean([p.lat_deg for p in gp])), float(np.mean([p.lon_deg for p in gp])))
+    frame = LocalFrame(origin)
+    points = []
+    for o, g in zip(pts, gp):
+        e, n, _ = frame.to_enu(g.lat_deg, g.lon_deg)
+        points.append({"id": o["value"]["point_id"], "x": float(e), "y": float(n), "lat_deg": o["value"]["lat_deg"],
+                       "lon_deg": o["value"]["lon_deg"], "sigma_m": o["uncertainty"].get("sigma")})
+    bearings = [{"id": o["value"]["point_id"], "azimuth_deg": o["value"]["azimuth_deg"],
+                 "sigma_deg": o["uncertainty"].get("sigma"), "frame": o["reference_frame"]["angle"]}
+                for o in obs if o["kind"] == "bearing"]
+    truth = GeoPoint.from_record(sc.truth["unknown"])
+    te, tn, _ = frame.to_enu(truth.lat_deg, truth.lon_deg)
+    out: dict[str, Any] = {
+        "scenario_id": sc.scenario_id, "seed": sc.seed, "params": sc.params, "module_params": sc.module_params,
+        "origin": origin.to_record(), "points": points, "bearings": bearings, "issues": issues,
+        "observations": obs, "file": sc.to_bytes().decode("utf-8"),
+        "truth": {"x": float(te), "y": float(tn), **sc.truth["unknown"],
+                  "heading_deg": sc.truth.get("heading_deg")},
+    }
+    if fit and not any(i["level"] == "error" for i in issues):
+        f = fit_scenario(sc)
+        post = f["posterior"]
+        coarse_post = M1.likelihood(f["coarse"], obs, sc.module_params).posterior()
+        regions = np.zeros(post.shape)
+        regions[credible_mask(post, 0.95)] = 1
+        regions[credible_mask(post, 0.5)] = 2
+        lat, lon = f["fine"].latlon()
+        r, c = np.unravel_index(int(np.argmax(post)), post.shape)
+        me, mn, _ = frame.to_enu(lat[r, c], lon[r, c])
+        cell = f["fine"].nearest_cell(truth)
+        map_point = GeoPoint(float(lat[r, c]), float(lon[r, c]))
+        out["fit"] = {
+            "coarse": _image_layer(f["coarse"], coarse_post / coarse_post.max(), frame),
+            "fine": _image_layer(f["fine"], post / post.max(), frame),
+            "regions": _image_layer(f["fine"], regions, frame),
+            "map": {"x": float(me), "y": float(mn), **map_point.to_record(), "error_m": decimal_str(inverse(map_point, truth).distance_m, 1)},
+            "area_m2": {f"{lv:g}": decimal_str(float(credible_mask(post, lv).sum()) * f["fine"].cell_area_m2, 0) for lv in LEVELS},
+            "truth_level": None if cell is None else decimal_str(truth_level(post, cell), 4),
+            "grid": f["fine"].describe(), "digest": f["field"].digest(),
+            "module": {"name": M1.name, "version": M1.version, "params": f["field"].params},
+        }
+    return out
+
+
+def scenario_generate(body: dict) -> dict:
+    seed, params = _scenario_params(body)
+    return scenario_view(generate("geometry", seed, params))
+
+
+def scenario_open(body: dict) -> dict:
+    """Open a scenario file's text (as downloaded earlier); its identifier is checked."""
+    text = body.get("file")
+    if not isinstance(text, str) or len(text) > 5_000_000:
+        raise ApiError("file_invalid", "no scenario file given")
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "s.json"
+        path.write_text(text, encoding="utf-8")
+        try:
+            sc = load_scenario(path)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ApiError("file_invalid", str(exc)) from None
+    return scenario_view(sc)
+
+
+# --------------------------------------------------------------------------- background jobs
+class Jobs:
+    """Background work with progress and cancellation (one thread per job)."""
+
+    def __init__(self) -> None:
+        self._jobs: dict[str, dict] = {}
+        self._lock = threading.Lock()
+
+    def start(self, kind: str, work: Callable[[Callable[[int, int], None], Callable[[], bool]], Any]) -> str:
+        job_id = uuid.uuid4().hex
+        job = {"id": job_id, "kind": kind, "state": "running", "done": 0, "total": 0, "result": None, "error": None,
+               "cancel": False}
+        with self._lock:
+            self._jobs[job_id] = job
+
+        def progress(done: int, total: int) -> None:
+            job["done"], job["total"] = done, total
+
+        def run() -> None:
+            try:
+                job["result"] = work(progress, lambda: job["cancel"])
+                job["state"] = "finished"
+            except InterruptedError:
+                job["state"] = "cancelled"
+            except Exception as exc:  # reported to the interface, never swallowed silently
+                job["state"], job["error"] = "failed", f"{type(exc).__name__}: {exc}"
+
+        threading.Thread(target=run, daemon=True, name=f"job-{kind}").start()
+        return job_id
+
+    def get(self, job_id: str) -> dict:
+        with self._lock:
+            job = self._jobs.get(job_id)
+        if job is None:
+            raise ApiError("job_unknown", "no such job", 404)
+        return {k: v for k, v in job.items() if k != "cancel"}
+
+    def cancel(self, job_id: str) -> dict:
+        with self._lock:
+            job = self._jobs.get(job_id)
+        if job is None:
+            raise ApiError("job_unknown", "no such job", 404)
+        job["cancel"] = True
+        return {"id": job_id, "cancelling": True}
+
+
+def calibration_job(body: dict, jobs: Jobs) -> dict:
+    _, params = _scenario_params({"seed": 0, "params": body.get("params") or {}})
+    runs = body.get("runs", 100)
+    first = body.get("first_seed", 0)
+    if isinstance(runs, bool) or not isinstance(runs, int) or not 10 <= runs <= MAX_SEEDS:
+        raise ApiError("out_of_range", "runs must be between 10 and 2000", field="runs", lo=10, hi=MAX_SEEDS)
+    if isinstance(first, bool) or not isinstance(first, int) or not 0 <= first < 2 ** 52:
+        raise ApiError("seed_invalid", "first_seed must be a whole number from 0")
+
+    def work(progress, cancelled):
+        res = run_calibration(params, range(first, first + runs), progress=progress, cancelled=cancelled)
+        return {"params": params, "first_seed": first, **res.summary(), "calibrated": res.calibrated(),
+                "truth_levels": [round(x, 5) for x in res.truth_levels],
+                "errors_m": [round(x, 2) for x in res.errors_m],
+                "module": {"name": M1.name, "version": M1.version}}
+
+    return {"job_id": jobs.start("calibration", work)}
+
+
+# --------------------------------------------------------------------------- cases (read-only)
+def case_inspect(body: dict) -> dict:
+    """Verify a case folder and list its objects. Reads only; never opens the case for writing."""
+    from geoworkosint_verifier.verify import verify_case
+    from ..inventory import build_inventory, to_rows
+    raw = body.get("path")
+    if not isinstance(raw, str) or not raw.strip():
+        raise ApiError("path_missing", "no folder given")
+    folder = Path(raw.strip()).expanduser()
+    if not folder.is_dir():
+        raise ApiError("path_not_folder", "that is not a folder", path=str(folder))
+    from geoworkosint_verifier.verify import LEDGER_DB, LEDGER_JSONL
+    if not folder.joinpath(*LEDGER_DB).is_file() and not folder.joinpath(*LEDGER_JSONL).is_file():
+        raise ApiError("not_a_case", "the folder holds no case ledger", path=str(folder))
+    report = verify_case(folder)
+    try:
+        rows = to_rows(build_inventory(folder))
+    except Exception as exc:  # a damaged case still gets its verification report
+        rows, inv_error = [], f"{type(exc).__name__}: {exc}"
+    else:
+        inv_error = None
+    return {"path": str(folder), "outcome": report.outcome,
+            "findings": [{"level": f.level, "code": f.code, "message": f.message, "seq": f.seq} for f in report.findings],
+            "objects": rows, "inventory_error": inv_error}
+
+
+# --------------------------------------------------------------------------- method cards and locales
+def method_cards() -> list[dict]:
+    root = _repo_compliance()
+    if root is None:
+        return []
+    return [{"name": p.stem, "title": p.read_text(encoding="utf-8").splitlines()[0].lstrip("# ").strip()}
+            for p in sorted((root / "method_cards").glob("*.md")) if p.stem != "TEMPLATE"]
+
+
+def method_card(name: str) -> dict:
+    root = _repo_compliance()
+    if root is None or not name.replace("-", "").replace("_", "").isalnum():
+        raise ApiError("card_unknown", "no such method card", 404)
+    path = root / "method_cards" / f"{name}.md"
+    if not path.is_file():
+        raise ApiError("card_unknown", "no such method card", 404)
+    return {"name": name, "markdown": path.read_text(encoding="utf-8")}
+
+
+def _repo_compliance() -> Path | None:
+    """The compliance folder of a source checkout (method cards are not packaged)."""
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "compliance" / "method_cards").is_dir():
+            return parent / "compliance"
+    return None
+
+
+def locales() -> list[dict]:
+    return i18n.available_locales()
+
+
+def locale(tag: str) -> dict:
+    try:
+        return i18n.resolved(tag)
+    except KeyError:
+        raise ApiError("locale_unknown", "no such language", 404) from None
+
+
+def runtime() -> dict:
+    return {"python": sys.version.split()[0]}

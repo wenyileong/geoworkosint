@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en-GB" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="geowork-token" content="__SESSION_TOKEN__">
+<title>GeoWork OSINT</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to content</a>
+<header class="topbar">
+  <div class="brand">
+    <img class="logo" src="icon.svg" alt="" width="28" height="28">
+    <span data-i18n="app.title">GeoWork OSINT</span>
+    <span class="chip chip-synthetic" data-i18n="top.synthetic">Synthetic data only</span>
+  </div>
+  <div class="topbar-controls">
+    <label class="sr-only" for="mode-select" data-i18n="top.mode">Reading mode</label>
+    <select id="mode-select" class="select select-small" data-i18n-title="top.mode"><option value="plain" data-i18n="mode.option_plain">Plain English</option><option value="technical" data-i18n="mode.option_technical">Technical</option></select>
+    <label class="sr-only" for="theme-select" data-i18n="top.theme">Display theme</label>
+    <select id="theme-select" class="select select-small" data-i18n-title="top.theme"><option value="system" data-i18n="theme.system">Auto</option><option value="light" data-i18n="theme.light">Light</option><option value="dark" data-i18n="theme.dark">Dark</option></select>
+    <label class="sr-only" for="locale-select" data-i18n="top.language">Language</label>
+    <select id="locale-select" class="select select-small" data-i18n-title="top.language"></select>
+    <button id="quit-btn" class="btn btn-ghost" type="button" data-i18n="top.quit">Quit</button>
+  </div>
+</header>
+<div class="shell">
+  <nav class="sidenav" aria-label="Sections" data-i18n-aria="a11y.sections">
+    <a href="#/overview" data-page="overview"><span class="dot"></span><span data-i18n="nav.overview">Overview</span></a>
+    <a href="#/simulator" data-page="simulator"><span class="dot"></span><span data-i18n="nav.simulator">Scenario workbench</span></a>
+    <a href="#/calibration" data-page="calibration"><span class="dot"></span><span data-i18n="nav.calibration">Calibration</span></a>
+    <a href="#/geodesy" data-page="geodesy"><span class="dot"></span><span data-i18n="nav.geodesy">Geodesy</span></a>
+    <a href="#/cases" data-page="cases"><span class="dot"></span><span data-i18n="nav.cases">Case check</span></a>
+    <a href="#/methods" data-page="methods"><span class="dot"></span><span data-i18n="nav.methods">Methods</span></a>
+  </nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="plot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

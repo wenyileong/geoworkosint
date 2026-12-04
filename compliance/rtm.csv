@@ -23,7 +23,7 @@ R-021,F2,Acquisition,Acquisition must record the method tool version and paramet
 R-022,F2,Acquisition,Derived material must be linked to its source and the transformation applied,VAULT-05;EXTRACT-02,T-VAULT-007;T-EXTRACT-002,Implemented,
 R-023,F11,Content credentials,Provenance manifests on ingested media must be read and their validation state recorded,EXTRACT-03;EXTRACT-05,T-EXTRACT-002;T-EXTRACT-005,Implemented,
 R-024,F3,Analysis and interpretation,Embedded metadata must be recorded with its source and reliability rather than treated as fact,EXTRACT-03;EXTRACT-04,T-EXTRACT-003;T-EXTRACT-004,Implemented,
-R-025,F4,Validation,Analytical results must state uncertainty and be reproducible,INFER-01;INFER-06,,Planned,
+R-025,F4,Validation,Analytical results must state uncertainty and be reproducible,INFER-01;INFER-06;MOD-02,T-MOD-004,Planned,Module fields are reproducible from Phase 3; model runs arrive with the inference engine in Phase 4
 R-026,F4,Review,Findings must be reviewed by a second competent person before being finalised,REVIEW-01,,Planned,
 R-027,F7,Export,Exports must carry metadata in a form a tribunal can ingest,EXPORT-01;REPORT-01,,Planned,
 R-028,F8,Data protection,Processing of personal data must have a recorded lawful basis retention limits and redaction,DP-01;VAULT-07,,Planned,
@@ -36,3 +36,7 @@ R-034,F2,Preservation,Copies must be distinguishable from the working original a
 R-035,F2,Acquisition,Material received from another investigation must carry verifiable provenance to its source record,CUSTODY-07;CUSTODY-08,T-CUSTODY-007;T-CUSTODY-008,Implemented,
 R-036,F2,Acquisition,Material obtained online must be captured with a record of the exchange and the tool used,ACQ-02;ACQ-03,T-ACQ-001,Implemented,
 R-037,F3,Analysis and interpretation,Metadata must be read with established tools whose versions are recorded and readings from different tools must be compared,EXTRACT-05;EXTRACT-04,T-EXTRACT-005;T-EXTRACT-004;T-EXTRACT-006,Implemented,
+R-038,F4,Validation,Each analytical method must be shown to recover known ground truth within its stated uncertainty before use,SIM-01;SIM-02;MOD-01,T-SIM-001;T-SIM-002;T-MOD-001;T-MOD-002;T-MOD-003,Implemented,Phase 3 exit gate for M1
+R-039,F3,Analysis and interpretation,Computations must state their reference frames and units and use established geodesy,GEO-01;GEO-02,T-GEO-001;T-GEO-002;T-GEO-003,Implemented,
+R-040,F1,Digital security,Tools that hold case material must not be reachable from other machines or other websites,UI-01;UI-04,T-UI-001;T-UI-004,Implemented,
+R-041,F1,Analysis and interpretation,Results must be presented so that investigators can inspect them and their uncertainty in the language they work in,UI-02;UI-03,T-UI-002;T-UI-003,Implemented,

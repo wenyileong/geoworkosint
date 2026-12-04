@@ -1,0 +1,242 @@
+"""The local interface server.
+
+Binds to 127.0.0.1 only and serves the offline interface (``web/``) and a JSON API over ``ui.api``.
+Protections for a local server that a browser can reach, as in the International Tax Network Lab:
+
+* the ``Host`` header must name the loopback address and the bound port (blocks DNS rebinding);
+* every POST needs the per-session token in the ``X-GeoWork-Token`` header. A custom header cannot be
+  sent cross-origin without a CORS preflight, which this server never approves, so other websites
+  cannot drive it;
+* request bodies are capped; static paths cannot leave the ``web`` folder; responses carry a strict
+  Content Security Policy (no remote scripts, styles, fonts or connections).
+
+Run with ``python -m geoworkosint.ui`` (``--port``, ``--no-browser``).
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import secrets
+import socket
+import threading
+import traceback
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+from . import api, i18n
+
+DEFAULT_PORT = 8767   # JAF Rule Bench uses 8765 and the Lab 8766, so the three can run side by side
+PORT_ATTEMPTS = 20
+MAX_BODY = 8 * 1024 * 1024
+TOKEN_HEADER = "X-GeoWork-Token"
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+       "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
+       "form-action 'none'")
+
+#: Documented routes; a test calls every one. POST routes need the token header and a JSON body.
+ROUTES: tuple[tuple[str, str, str], ...] = (
+    ("GET", "/api/about", "version, phase, libraries, extraction tools found (with launchers)"),
+    ("GET", "/api/locales", "available interface languages"),
+    ("GET", "/api/locales/{tag}", "interface strings for a language, with fallback resolved"),
+    ("GET", "/api/method_cards", "method cards in this checkout"),
+    ("GET", "/api/method_cards/{name}", "one method card (Markdown)"),
+    ("GET", "/api/jobs/{job_id}", "a background job: state, progress, result"),
+    ("POST", "/api/geodesic/inverse", "distance and azimuths between two points {lat1, lon1, lat2, lon2}"),
+    ("POST", "/api/geodesic/direct", "the point reached along an azimuth {lat, lon, azimuth, distance}"),
+    ("POST", "/api/scenarios/generate", "a synthetic geometry scenario and its fitted likelihood {seed, params}"),
+    ("POST", "/api/scenarios/open", "re-open a downloaded scenario file {file}"),
+    ("POST", "/api/calibration", "calibrate M1 over many scenarios in the background {params, runs, first_seed}; 202"),
+    ("POST", "/api/jobs/{job_id}/cancel", "cancel a background job"),
+    ("POST", "/api/cases/inspect", "verify a case folder and list its objects, read-only {path}"),
+    ("POST", "/api/quit", "stop the server"),
+)
+
+
+def find_port(start: int = DEFAULT_PORT, attempts: int = PORT_ATTEMPTS) -> int:
+    for port in range(start, start + attempts):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class AppServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False
+
+    def __init__(self, port: int):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.token = secrets.token_urlsafe(32)
+        self.jobs = api.Jobs()
+        self.web = i18n.web_dir()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server_address[1]}/"
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: AppServer
+    protocol_version = "HTTP/1.1"
+    server_version = "geoworkosint"
+    sys_version = ""
+
+    def log_message(self, fmt: str, *args: Any) -> None:  # quiet: the console shows only the address
+        pass
+
+    # ------------------------------------------------------------------ helpers
+    def _host_ok(self) -> bool:
+        port = self.server.server_address[1]
+        return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+    def _send(self, status: int, body: bytes, ctype: str, extra: dict[str, str] | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", CSP)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, status: int, value: Any) -> None:
+        self._send(status, json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8"),
+                   "application/json; charset=utf-8")
+
+    def _error(self, exc: api.ApiError) -> None:
+        self._json(exc.status, exc.as_dict())
+
+    # ------------------------------------------------------------------ GET
+    def do_GET(self) -> None:  # noqa: N802
+        if not self._host_ok():
+            return self._send(421, b"wrong host", "text/plain")
+        path = urlparse(self.path).path
+        try:
+            if path.startswith("/api/"):
+                return self._json(200, self._get_api(path[5:]))
+            return self._static(path)
+        except api.ApiError as exc:
+            return self._error(exc)
+        except Exception:
+            traceback.print_exc()
+            return self._json(500, {"error": "internal", "message": "internal error"})
+
+    do_HEAD = do_GET
+
+    def _get_api(self, route: str) -> Any:
+        parts = [unquote(p) for p in route.split("/") if p]
+        if parts == ["about"]:
+            return api.about()
+        if parts == ["locales"]:
+            return api.locales()
+        if len(parts) == 2 and parts[0] == "locales":
+            return api.locale(parts[1])
+        if parts == ["method_cards"]:
+            return api.method_cards()
+        if len(parts) == 2 and parts[0] == "method_cards":
+            return api.method_card(parts[1])
+        if len(parts) == 2 and parts[0] == "jobs":
+            return self.server.jobs.get(parts[1])
+        raise api.ApiError("not_found", "no such route", 404)
+
+    def _static(self, path: str) -> None:
+        name = "index.html" if path in ("", "/") else path.lstrip("/")
+        root = self.server.web.resolve()
+        target = (root / unquote(name)).resolve()
+        if root not in target.parents or not target.is_file() or target.name.startswith("."):
+            return self._send(404, b"not found", "text/plain")
+        data = target.read_bytes()
+        if target.name == "index.html":
+            data = data.replace(b"__SESSION_TOKEN__", self.server.token.encode())
+        ctype = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json",
+                 ".html": "text/html", ".png": "image/png"}.get(target.suffix, mimetypes.guess_type(target.name)[0] or "application/octet-stream")
+        if ctype.startswith("text/") or ctype in ("application/json", "image/svg+xml"):
+            ctype += "; charset=utf-8"
+        self._send(200, data, ctype)
+
+    # ------------------------------------------------------------------ POST
+    def do_POST(self) -> None:  # noqa: N802
+        if not self._host_ok():
+            return self._send(421, b"wrong host", "text/plain")
+        if not secrets.compare_digest(self.headers.get(TOKEN_HEADER, ""), self.server.token):
+            return self._json(403, {"error": "token", "message": "missing or wrong session token"})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = -1
+        if not 0 <= length <= MAX_BODY:
+            return self._json(413, {"error": "too_large", "message": "request body too large"})
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            body = json.loads(raw or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError
+        except ValueError:
+            return self._json(400, {"error": "json", "message": "body must be a JSON object"})
+        parts = [unquote(p) for p in urlparse(self.path).path.split("/") if p]
+        try:
+            status, value = self._post_api(parts[1:] if parts[:1] == ["api"] else ["?"], body)
+            return self._json(status, value)
+        except api.ApiError as exc:
+            return self._error(exc)
+        except Exception:
+            traceback.print_exc()
+            return self._json(500, {"error": "internal", "message": "internal error"})
+
+    def _post_api(self, parts: list[str], body: dict) -> tuple[int, Any]:
+        jobs = self.server.jobs
+        table = {
+            ("geodesic", "inverse"): lambda: api.geodesic_inverse(body),
+            ("geodesic", "direct"): lambda: api.geodesic_direct(body),
+            ("scenarios", "generate"): lambda: api.scenario_generate(body),
+            ("scenarios", "open"): lambda: api.scenario_open(body),
+            ("cases", "inspect"): lambda: api.case_inspect(body),
+        }
+        key = tuple(parts)
+        if key in table:
+            return 200, table[key]()
+        if parts == ["calibration"]:
+            return 202, api.calibration_job(body, jobs)
+        if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "cancel":
+            return 200, jobs.cancel(parts[1])
+        if parts == ["quit"]:
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return 200, {"stopping": True}
+        raise api.ApiError("not_found", "no such route", 404)
+
+
+def serve(port: int | None = None) -> AppServer:
+    """A server on ``port`` (or the first free port from ``DEFAULT_PORT``), not yet serving."""
+    return AppServer(port if port is not None else find_port())
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="python -m geoworkosint.ui", description="GeoWork OSINT local interface")
+    ap.add_argument("--port", type=int, default=None)
+    ap.add_argument("--no-browser", action="store_true")
+    args = ap.parse_args(argv)
+    server = serve(args.port)
+    print(f"GeoWork OSINT interface: {server.url}  (Ctrl+C or Quit to stop; listening on 127.0.0.1 only)", flush=True)
+    if not args.no_browser:
+        threading.Timer(0.5, lambda: webbrowser.open(server.url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0

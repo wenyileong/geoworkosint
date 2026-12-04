@@ -19,3 +19,6 @@ Sherloq,GPL-3.0-only,B,subprocess,N,planned,5,2026-12-05,External exploratory to
 exiv2,GPL-2.0-or-later,B,none,N,rejected,,2026-12-05,Not used; ExifTool covers the same ground
 PyMuPDF,AGPL-3.0-only,C,none,N,rejected,,2026-12-05,Not used because of AGPL terms
 pillow,MIT-CMU,A,import,N,test,2,2026-12-05,Generates synthetic test images only
+geographiclib,MIT,A,import,N,optional:geo,3,2026-12-05,Geodesic direct and inverse problems (Karney)
+pyproj,MIT,A,import,N,optional:geo,3,2026-12-05,PROJ bindings: vectorised geodesics and local topocentric frames; wheels bundle PROJ (MIT)
+numpy,BSD-3-Clause,A,import,N,optional:geo,3,2026-12-05,Arrays for likelihood grids

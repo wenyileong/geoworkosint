@@ -1,0 +1,162 @@
+"""Scenario generators and their files.
+
+A scenario file is canonical JSON (RFC 8785) holding only strings, integers, booleans and nulls, so it
+hashes the same everywhere. Its ``truth`` block is what the module must not see; ``observations`` is what
+it does see. ``scenario_id`` is the SHA-256 of the canonical form without that field.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+from geoworkosint_verifier.canonical import canonicalize
+
+from .. import __version__
+from ..geo import GeoPoint, decimal_str, direct
+from ..modules.m1_geometry import GeometryModule
+
+FORMAT = "geoworkosint/scenario/v1"
+
+
+@dataclass(frozen=True)
+class Scenario:
+    generator: str
+    generator_version: str
+    seed: int
+    params: dict
+    truth: dict
+    noise: dict
+    observations: list
+    module_params: dict
+
+    def body(self) -> dict:
+        return {"format": FORMAT, "generator": self.generator, "generator_version": self.generator_version,
+                "seed": self.seed, "params": self.params, "truth": self.truth, "noise": self.noise,
+                "observations": self.observations, "module_params": self.module_params}
+
+    @property
+    def scenario_id(self) -> str:
+        return hashlib.sha256(canonicalize(self.body())).hexdigest()
+
+    def to_bytes(self) -> bytes:
+        return canonicalize({**self.body(), "scenario_id": self.scenario_id})
+
+    def public(self) -> dict:
+        """What an analyst (or a module) is allowed to see: no truth, no noise draws."""
+        return {"scenario_id": self.scenario_id, "observations": self.observations,
+                "module_params": self.module_params}
+
+
+def _rng(generator: str, seed: int) -> np.random.Generator:
+    """A generator seeded from the scenario's generator name and seed, so generators never share streams."""
+    digest = hashlib.sha256(f"{generator}\x00{seed}".encode()).digest()
+    return np.random.default_rng(np.frombuffer(digest[:16], dtype="<u4").tolist())
+
+
+def _d(value: float, places: int = 6) -> str:
+    return decimal_str(float(value), places)
+
+
+# --------------------------------------------------------------------------- geometry scenarios
+GEOMETRY_DEFAULTS = {
+    "mode": "resection",            # or "intersection"
+    "frame": "true_north",          # or "image_axes" (resection only)
+    "points": 5,
+    "min_distance_m": "500",
+    "max_distance_m": "5000",
+    "sigma_deg": "1",
+    "outlier_probability": "0",
+    "point_sigma_m": "0",
+    "region": {"lat_deg": "3.139", "lon_deg": "101.6869", "radius_m": "20000"},
+}
+
+
+def geometry(seed: int, params: dict | None = None) -> Scenario:
+    """A hidden point and known points around it, with bearings drawn by M1's ``simulate``.
+
+    The hidden point is placed uniformly within ``region``; the known points at azimuths spread evenly
+    with random jitter (so the geometry is never degenerate by construction) and at distances drawn
+    uniformly between ``min_distance_m`` and ``max_distance_m``.
+    """
+    p = {**GEOMETRY_DEFAULTS, **(params or {})}
+    if p["mode"] not in ("resection", "intersection") or p["frame"] not in ("true_north", "image_axes"):
+        raise ValueError("unknown mode or frame")
+    if p["frame"] == "image_axes" and p["mode"] != "resection":
+        raise ValueError("image-axes bearings are only meaningful for resection")
+    n = int(p["points"])
+    if not 2 <= n <= 50:
+        raise ValueError("points must be between 2 and 50")
+    rng = _rng("geometry", seed)
+    region = p["region"]
+    centre = GeoPoint(float(Decimal(region["lat_deg"])), float(Decimal(region["lon_deg"])))
+    r = float(Decimal(region["radius_m"])) * float(np.sqrt(rng.random()))
+    hidden, _ = direct(centre, float(rng.uniform(0, 360)), r)
+    lo, hi = float(Decimal(p["min_distance_m"])), float(Decimal(p["max_distance_m"]))
+    if not 0 < lo <= hi:
+        raise ValueError("need 0 < min_distance_m <= max_distance_m")
+    start = float(rng.uniform(0, 360))
+    points = []
+    for k in range(n):
+        az = start + 360.0 * k / n + float(rng.uniform(-0.3, 0.3)) * 360.0 / n
+        q, _ = direct(hidden, az % 360.0, float(rng.uniform(lo, hi)))
+        points.append({"point_id": f"P{k + 1:02d}", **q.to_record()})
+    truth = {"mode": p["mode"], "frame": p["frame"],
+             "unknown": {k: v for k, v in hidden.to_record().items() if k != "h_m"}, "points": points}
+    if p["frame"] == "image_axes":
+        truth["heading_deg"] = _d(rng.uniform(0, 360))
+    noise = {"sigma_deg": p["sigma_deg"], "outlier_probability": p["outlier_probability"],
+             "point_sigma_m": p["point_sigma_m"]}
+    observations = GeometryModule().simulate(truth, noise, rng)
+    module_params = {"mode": p["mode"], "outlier_probability": p["outlier_probability"]}
+    return Scenario("geometry", GeometryModule.version, seed, p, truth, noise, observations, module_params)
+
+
+GENERATORS: dict[str, Callable[[int, dict | None], Scenario]] = {"geometry": geometry}
+
+
+def generate(generator: str, seed: int, params: dict | None = None) -> Scenario:
+    if generator not in GENERATORS:
+        raise KeyError(f"unknown generator {generator!r}")
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2 ** 53:
+        raise ValueError("seed must be an integer between 0 and 2**53 - 1")
+    return GENERATORS[generator](seed, params)
+
+
+def save_scenario(scenario: Scenario, folder: Path) -> Path:
+    """Write a scenario as ``<scenario_id>.json``. Never overwrites a file with different content."""
+    folder.mkdir(parents=True, exist_ok=True)
+    data = scenario.to_bytes()
+    path = folder / f"{scenario.scenario_id}.json"
+    if path.exists():
+        if path.read_bytes() != data:
+            raise FileExistsError(f"{path} exists with different content")
+        return path
+    tmp = path.with_suffix(".json.part")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+    return path
+
+
+def load_scenario(path: Path) -> Scenario:
+    """Read a scenario file and check its identifier and canonical form."""
+    raw = Path(path).read_bytes()
+    doc = json.loads(raw)
+    if doc.get("format") != FORMAT:
+        raise ValueError("not a scenario file")
+    sid = doc.pop("scenario_id", None)
+    doc.pop("format")
+    sc = Scenario(**doc)
+    if sc.scenario_id != sid or sc.to_bytes() != raw:
+        raise ValueError("scenario file does not match its identifier (edited or not canonical)")
+    return sc
+
+
+def generator_info() -> dict:
+    return {"application_version": __version__, "generators": sorted(GENERATORS)}

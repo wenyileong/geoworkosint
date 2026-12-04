@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0 (Phase 3: simulator, geometry core and the local interface)
+
+- `geoworkosint.geo`: wrappers over GeographicLib and pyproj with stated frames (WGS84 positions, true-north azimuths, ellipsoidal distances, a local east-north-up frame through PROJ's `topocentric` operation), a square local grid, and `decimal_str` as the boundary between computed numbers and records.
+- `geoworkosint.sim`: seeded scenario generator with a hidden truth; scenario files are canonical JSON named by their SHA-256, refuse edits and never overwrite; a calibration harness (coarse then fine grid, highest-density regions, the credible level at which the truth enters, distance of the most likely cell from the truth).
+- `geoworkosint.modules`: the module contract (`validate_inputs`, `likelihood`, `simulate`) and M1 Geometry: resection and intersection, bearings from true north or from a camera's axis (heading integrated out), normal or uniform bearing errors, a uniform gross-error component, and widening for uncertain known points. Inputs are checked with coded errors and warnings (danger circle, no gross-error model). Likelihood fields carry a SHA-256 digest.
+- Exit gate met: over seeded scenarios the 50 and 95 per cent regions contain the truth at their stated rates and the truth's credible levels are uniform (Kolmogorov-Smirnov at 1 per cent), for every configuration; evidence in `docs/validation/m1_calibration.json`.
+- `geoworkosint.ui`: a local browser interface in the research suite's style (icon, colours, layout, themes), in British English and Simplified Chinese with Plain English and Technical reading modes, with one chart runtime giving every chart zoom, pan, box zoom, typed ranges, log scale, layer toggles, resizing, full screen and PNG, SVG and CSV export. Pages: overview, scenario workbench, calibration (background job with progress and cancel), geodesy, read-only case check and method cards. The server listens on the loopback address only, checks the Host header, requires a session token and sends a strict Content Security Policy.
+- Icon: `packaging/icon/make_icon.py` draws it in the suite's style (indigo rounded square, white-ringed nodes) in this tool's colour, sky blue.
+- Compliance: features GEO, SIM, MOD and UI; requirements R-038 to R-041; R-025 gains its first test; threats TM-18 and TM-19; licence register adds geographiclib, pyproj and numpy (the `geo` extra); method card for M1.
+- Findings while building Phase 3:
+  - A reference value remembered for the GeographicLib documentation example was for slightly different coordinates; the test now uses the documented coordinates and agrees to the millimetre.
+  - The relative-bearing likelihood was first integrated over headings in steps of a quarter of the bearing uncertainty; for a smooth periodic integrand the trapezoidal sum is already exact to many digits at half that, which halves the cost with no change in calibration.
+  - Reading-mode variants are keys ending in `.plain` and `.tech`, so a key named `mode.plain` (the menu label) was read as a variant of `mode`; the labels are now `mode.option_plain` and `mode.option_technical`, and a test checks that every `.plain` key has a `.tech` partner.
+  - An empty language tag resolved to an empty set of strings instead of being refused; it is now refused.
+  - Upper acceptance bands above 100 per cent were reported for small calibrations; bands are now clipped to between 0 and 1.
+  - Drawing credible regions as filled cells over the likelihood hid both; they are drawn as outlines (solid 50 per cent, dashed 95 per cent), and the overview layer is left out where the detail grid covers it.
+  - The test that checks next-phase requirements need tests now uses a Phase 5 requirement, since Phase 3 is current.
+
 ## 0.4.1 (launchers resolved to the real programs)
 
 - Tool discovery follows package-manager launchers to the program behind them: Chocolatey shims (asked for their target with `--shimgen-help`, which exits without starting the target) and Scoop shims (read from the `.shim` file beside them). The target is the program run and hashed; the launcher's hash is recorded beside it in a new optional `launcher` block of the tool record, with `resolved` false if it could not be followed, so a record never claims more than is known.

@@ -50,3 +50,13 @@ CUSTODY-08,custody,1,Implemented,Cross-case provenance check of received objects
 EXTRACT-05,extraction,2,Implemented,Adapters for ExifTool MediaInfo ffprobe pikepdf c2pa-python and a loopback-only Tika server
 ACQ-02,acquisition,2,Implemented,Web capture recording the full HTTP exchange as WARC with the body as a derivative
 ACQ-03,acquisition,2,Implemented,Platform downloads with yt-dlp or gallery-dl recording media and platform metadata as platform-supplied claims
+GEO-01,geodesy,3,Implemented,Wrappers over GeographicLib and pyproj with stated frames: WGS84 positions true-north azimuths and local east-north-up coordinates
+GEO-02,geodesy,3,Implemented,Decimal-string boundary between computed numbers and records
+SIM-01,simulation,3,Implemented,Seeded scenario generator with hidden truth and canonical scenario files identified by their SHA-256
+SIM-02,simulation,3,Implemented,Calibration harness measuring coverage of credible regions against synthetic truth
+MOD-01,analysis,3,Implemented,M1 geometry module: resection and intersection from absolute or image-axes bearings with gross-error and point-position models and simulate()
+MOD-02,analysis,3,Implemented,Reproducible likelihood fields with digests over grid parameters and values
+UI-01,interface,3,Implemented,Local browser interface on the loopback address with session token host check and strict content security policy
+UI-02,interface,3,Implemented,Interface text in British English and Simplified Chinese with plain and technical reading modes
+UI-03,interface,3,Implemented,Interactive charts: zoom pan box zoom typed ranges log scale layer toggles resizing and PNG SVG CSV export
+UI-04,interface,3,Implemented,Read-only case check showing verifier findings and the object schedule
