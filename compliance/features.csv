@@ -86,3 +86,8 @@ MEDIA-05,media,6,Implemented,Multi-recording synchronisation: manual offsets and
 MEDIA-08,interface,6,Implemented,Read-only Sound page: waveform and spectrogram with click-to-mark events and synchronisation with file downloads
 MOD-06,analysis,6,Implemented,M4 acoustic module: arrival-time differences and flash-to-bang ranges with temperature-dependent sound speed clock offsets and recorder positions integrated out and at most one gross reading
 SIM-04,simulation,6,Implemented,Acoustic scenarios with unsynchronised recorders injected synchronisation errors and an end-to-end multi-video case
+INFER-08,inference,6,Implemented,Reproduction of a recorded model run from the case alone (modules priors and elevation models rebuilt and hashes compared)
+UI-06,interface,6,Implemented,Workbench and calibration offer every scenario generator (M1 and M0 combined M2 M3 M4) and the case page shows each object's role
+ORBIT-01,analysis,7,Implemented,Satellite states from two-line elements through Skyfield and SGP4 in ITRS with validated elements and range rates checked against Skyfield
+MOD-07,analysis,7,Implemented,M5 Doppler module: received frequencies and frequency differences with oscillator offset and drift and along-track ephemeris errors integrated out and at most one gross reading
+SIM-05,simulation,7,Implemented,Doppler scenarios: invented satellites and passes with hidden oscillator offsets drifts ephemeris errors and optional formation FDOA

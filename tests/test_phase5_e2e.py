@@ -75,3 +75,5 @@ def test_the_summary_is_stored_reproducible_and_the_case_verifies(built):
         assert word in text
     assert "—" not in text and "–" not in text
     assert verify_case(case.case_dir).outcome == "PASS"
+    from geoworkosint.infer.reproduce import reproduce_model_run
+    assert reproduce_model_run(case, out["model_run_sha256"])["outcome"] == "identical"

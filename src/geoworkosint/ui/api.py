@@ -22,7 +22,7 @@ import numpy as np
 from .. import CURRENT_PHASE, __version__
 from ..geo import GeoPoint, LocalFrame, decimal_str, direct, inverse
 from ..geo.frames import FrameError
-from ..modules import GeometryModule, InputError, MetadataModule
+from ..modules import MODULES, GeometryModule, InputError, MetadataModule
 from ..infer.fusion import ENGINE_VERSION
 from ..sim import generate
 from ..sim.calibration import run_combined_calibration
@@ -79,7 +79,7 @@ def about() -> dict:
         "libraries": {"geographiclib": _version("geographiclib"), "pyproj": _version("pyproj"),
                       "proj": pyproj.proj_version_str, "numpy": _version("numpy"), "cryptography": _version("cryptography")},
         "tools": found,
-        "modules": [{"name": m.name, "version": m.version, "method_card": m.method_card} for m in (MetadataModule(), M1)],
+        "modules": [{"name": m.name, "version": m.version, "method_card": m.method_card} for m in (cls() for cls in MODULES.values())],
         "engine": ENGINE_VERSION,
     }
 
@@ -107,6 +107,16 @@ def geodesic_direct(body: dict) -> dict:
 SCENARIO_FIELDS = {"mode": ("resection", "intersection"), "frame": ("true_north", "image_axes"),
                    "metadata": ("yes", "no"), "force_tamper": ("none", "genuine", "tampered")}
 PRIOR_OPTIONS = ("uniform", "demo_land")
+#: Generators the workbench and calibration offer. The M1 and M0 settings apply to "combined" only; the others
+#: use their generator's defaults (M2 solar, M3 terrain, M4 acoustic, M5 Doppler).
+WORKBENCH_GENERATORS = ("combined", "solar", "terrain", "acoustic", "doppler")
+
+
+def _generator(body: dict) -> str:
+    g = body.get("generator", "combined")
+    if g not in WORKBENCH_GENERATORS:
+        raise ApiError("out_of_range", f"generator must be one of {WORKBENCH_GENERATORS}", field="generator")
+    return g
 
 
 def _scenario_params(body: dict) -> tuple[int, dict]:
@@ -197,14 +207,11 @@ def scenario_view(sc: Scenario, prior: str = "uniform") -> dict:
     """
     from ..infer.diagnostics import run_all
     from ..infer.regions import credible_region, map_point, summarise, truth_level
-    from ..modules import MetadataModule
-    from ..sim.calibration import combined_constraints, infer_scenario
+    from ..sim.calibration import infer_any, scenario_constraints
     obs = sc.observations
-    geo_params = sc.module_params.get("M1_geometry", sc.module_params)
-    issues = [i.as_dict() | {"module": "M1_geometry"} for i in M1.validate_inputs([o for o in obs if o["kind"] != "promoted_metadata"], geo_params)]
     meta_obs = [o for o in obs if o["kind"] == "promoted_metadata"]
-    if meta_obs:
-        issues += [i.as_dict() | {"module": "M0_metadata"} for i in MetadataModule().validate_inputs(meta_obs, sc.module_params["M0_metadata"])]
+    constraints = scenario_constraints(sc)
+    issues = [i.as_dict() | {"module": c.module.name} for c in constraints for i in c.module.validate_inputs(c.observations, c.params)]
     reg = sc.truth["region"]
     origin = GeoPoint(float(reg["lat_deg"]), float(reg["lon_deg"]))
     frame = LocalFrame(origin)
@@ -229,7 +236,7 @@ def scenario_view(sc: Scenario, prior: str = "uniform") -> dict:
                          "sigma_m": o["uncertainty"]["sigma"], "tamper_probability": o["tamper_probability"]})
     tx, ty = en(sc.truth["unknown"])
     out: dict[str, Any] = {
-        "scenario_id": sc.scenario_id, "seed": sc.seed, "params": sc.params, "module_params": sc.module_params,
+        "scenario_id": sc.scenario_id, "generator": sc.generator, "seed": sc.seed, "params": sc.params, "module_params": sc.module_params,
         "origin": origin.to_record(), "half_width_m": reg["half_width_m"], "points": points, "bearings": bearings,
         "metadata": metadata, "issues": issues, "observations": obs, "file": sc.to_bytes().decode("utf-8"), "prior": prior,
         "truth": {"x": tx, "y": ty, **sc.truth["unknown"], "heading_deg": sc.truth.get("heading_deg"),
@@ -238,7 +245,7 @@ def scenario_view(sc: Scenario, prior: str = "uniform") -> dict:
     if any(i["level"] == "error" for i in issues):
         return out
     priors, layer = _priors_for(prior, sc)
-    post = infer_scenario(sc, priors=priors)
+    post = infer_any(sc, priors=priors)
     p = post.probabilities
     dens = p / post.cells.area_m2
     e, n = post.cells.enu()
@@ -269,10 +276,11 @@ def scenario_view(sc: Scenario, prior: str = "uniform") -> dict:
 
 def scenario_generate(body: dict) -> dict:
     seed, params = _scenario_params(body)
+    gen = _generator(body)
     prior = body.get("prior", "uniform")
     if prior not in PRIOR_OPTIONS:
         raise ApiError("out_of_range", "unknown prior", field="prior")
-    return scenario_view(generate("combined", seed, params), prior)
+    return scenario_view(generate(gen, seed, params if gen == "combined" else {}), prior)
 
 
 def scenario_open(body: dict) -> dict:
@@ -288,7 +296,7 @@ def scenario_open(body: dict) -> dict:
             sc = load_scenario(path)
         except (ValueError, TypeError, KeyError) as exc:
             raise ApiError("file_invalid", str(exc)) from None
-    if sc.generator != "combined":
+    if sc.generator not in WORKBENCH_GENERATORS:
         raise ApiError("file_invalid", "this scenario was made by an earlier version; generate it again")
     prior = body.get("prior", "uniform")
     if prior not in PRIOR_OPTIONS:
@@ -658,9 +666,15 @@ def calibration_job(body: dict, jobs: Jobs) -> dict:
     if isinstance(first, bool) or not isinstance(first, int) or not 0 <= first < 2 ** 52:
         raise ApiError("seed_invalid", "first_seed must be a whole number from 0")
 
+    gen = _generator(body)
+
     def work(progress, cancelled):
-        res = run_combined_calibration(params, range(first, first + runs), progress=progress, cancelled=cancelled)
-        return {"params": params, "first_seed": first, **res.summary(), "calibrated": res.calibrated(),
+        if gen == "combined":
+            res = run_combined_calibration(params, range(first, first + runs), progress=progress, cancelled=cancelled)
+        else:
+            from ..sim.calibration import run_generic_calibration
+            res = run_generic_calibration(gen, {}, range(first, first + runs), progress=progress, cancelled=cancelled)
+        return {"generator": gen, "params": params if gen == "combined" else {}, "first_seed": first, **res.summary(), "calibrated": res.calibrated(),
                 "truth_levels": [round(x, 5) for x in res.truth_levels],
                 "errors_m": [round(x, 2) for x in res.errors_m],
                 "engine": {"name": "geoworkosint.infer", "version": ENGINE_VERSION}}

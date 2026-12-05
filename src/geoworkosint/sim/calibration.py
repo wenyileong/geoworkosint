@@ -202,12 +202,17 @@ def scenario_constraints(sc: Scenario):
         from ..modules.m4_acoustic import AcousticModule
         out.append(Constraint(AcousticModule(), [o for o in sc.observations if o["kind"] in acoustic_kinds + ("position",)],
                               sc.module_params.get("M4_acoustic", {}), "M4_acoustic"))
+    doppler_kinds = ("orbital_elements", "frequency", "frequency_difference")
+    if any(o["kind"] in doppler_kinds for o in sc.observations):
+        from ..modules.m5_doppler import DopplerModule
+        out.append(Constraint(DopplerModule(), [o for o in sc.observations if o["kind"] in doppler_kinds],
+                              sc.module_params.get("M5_doppler", {}), "M5_doppler"))
     terrain_obs = [o for o in sc.observations if o["kind"] == "elevation_angle"]
     if terrain_obs:
         from ..modules.m3_terrain import TerrainModule
         from .scenario import terrain_dem
         dem = terrain_dem(sc.params)
-        out.append(Constraint(TerrainModule(dem), terrain_obs, {**sc.module_params["M3_terrain"], "dem_sha256": dem.digest()}, "M3_terrain"))
+        out.append(Constraint(TerrainModule(dem), terrain_obs, {**sc.module_params["M3_terrain"], **TerrainModule.dem_params(dem)}, "M3_terrain"))
     return out
 
 

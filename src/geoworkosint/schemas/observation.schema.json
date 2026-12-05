@@ -49,6 +49,8 @@
         "clock_offset",
         "air_temperature",
         "flash_to_bang",
+        "orbital_elements",
+        "frequency_difference",
         "promoted_metadata",
         "other"
       ]

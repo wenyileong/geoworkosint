@@ -56,6 +56,7 @@ from decimal import Decimal, InvalidOperation
 import numpy as np
 
 from ..geo import GeoPoint, LocalFrame, decimal_str
+from ._gaussian import marginal_loglik
 from .base import InputError, Issue, LogLikelihoodField
 
 LOG_2PI = float(np.log(2 * np.pi))
@@ -176,6 +177,10 @@ class AcousticModule:
             if (e, sid) in seen:
                 issues.append(Issue("error", "onset_duplicate", f"observation {i}: two onsets of event {e} at {sid}", i))
             seen.add((e, sid))
+        used = {o[2] for o in onsets} | {f[2] for f in flashes} | {x for s_ in syncs if s_[5] for x in s_[5][2:]}
+        unused = sorted(set(sensors) - used)
+        if unused:
+            issues.append(Issue("warning", "sensor_unused", f"positions not used by any reading: {', '.join(unused)}"))
         clocks = sorted({o[3] for o in onsets} | {c for s_ in syncs for c in (s_[1], s_[2])})
         ref_clock = str(params.get("reference_clock", clocks[0] if clocks else ""))
         if clocks and ref_clock not in clocks:
@@ -281,37 +286,7 @@ class AcousticModule:
         lam = np.concatenate([np.full(p, 1.0 / P["nuisance_s"] ** 2), np.ones(q)])
         w = 1.0 / var
         r = y[None, :] - mu                                                     # (N, n)
-        GW = G * w[None, :, None]
-        H = np.einsum("nim,nik->nmk", GW, G) + np.diag(lam)[None]
-        h = np.einsum("nim,ni->nm", GW, r)
-        L = np.linalg.cholesky(H)
-        logdetH = 2 * np.log(np.diagonal(L, axis1=1, axis2=2)).sum(1)
-        Hinv = np.linalg.inv(H)
-        Hh = np.einsum("nmk,nk->nm", Hinv, h)
-        base = (-0.5 * (w[None] * r ** 2).sum(1) + 0.5 * (h * Hh).sum(1) - 0.5 * logdetH
-                + 0.5 * np.log(lam).sum() - 0.5 * np.log(var).sum() - 0.5 * n * LOG_2PI)
-        eps = P["eps"]
-        if eps <= 0:
-            return base
-        # leave reading i out: H_i = H - w_i g_i g_i^T and h_i = h - w_i g_i r_i (Sherman-Morrison)
-        Hg = np.einsum("nmk,nik->nim", Hinv, G)                 # H^-1 g_i for every row
-        gHg = np.einsum("nim,nim->ni", G, Hg)                   # g_i^T H^-1 g_i
-        denom = 1.0 - w[None] * gHg                              # > 0 since H includes the prior
-        hHg = np.einsum("nm,nim->ni", h, Hg)                     # h^T H^-1 g_i
-        # h_i^T H_i^-1 h_i with h_i = h - w r g:  expand with the Sherman-Morrison inverse
-        a_ = w[None] * r                                         # coefficient of g_i in h_i
-        quad_h = (h * Hh).sum(1)[:, None]
-        t1 = quad_h - 2 * a_ * hHg + a_ ** 2 * gHg               # h_i^T H^-1 h_i
-        t2 = (hHg - a_ * gHg) ** 2                               # (g_i^T H^-1 h_i)^2
-        quad_i = t1 + w[None] * t2 / denom
-        drop = (-0.5 * ((w[None] * r ** 2).sum(1)[:, None] - w[None] * r ** 2) + 0.5 * quad_i
-                - 0.5 * (logdetH[:, None] + np.log(denom)) + 0.5 * np.log(lam).sum()
-                - 0.5 * (np.log(var).sum() - np.log(var))[None] - 0.5 * (n - 1) * LOG_2PI - np.log(P["range_s"]))
-        comps = np.concatenate([(n * np.log1p(-eps) + base)[:, None], np.log(eps) + (n - 1) * np.log1p(-eps) + drop], axis=1)
-        if components:
-            return comps
-        top = comps.max(1)
-        return top + np.log(np.exp(comps - top[:, None]).sum(1))
+        return marginal_loglik(r, var, G, lam, P["eps"], P["range_s"], components)
 
     def likelihood(self, grid, observations: list[dict], params: dict) -> LogLikelihoodField:
         P, issues = self.parse(observations, params)

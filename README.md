@@ -18,8 +18,9 @@ The full design is in [`docs/build-plan.md`](docs/build-plan.md). Development an
 | 4 | Inference engine, M0 metadata module and reference geodata | Complete (0.6.0) |
 | 5 | Media workbench, solar and terrain; online reference data and offline basemap | Complete (0.7.0) |
 | 6 | Acoustic module | Complete (0.8.0) |
-| 7 | Doppler and orbital module | Next |
-| 8 to 10 | reporting, hardening, external validation | Planned |
+| 7 | Doppler and orbital module | Complete (0.9.0) |
+| 8 | Reasoning, review, reporting and export | Next |
+| 9 to 10 | hardening, external validation | Planned |
 
 ## Repository layout
 
@@ -171,6 +172,14 @@ record_sync_file(case, json.load(open("sync.json")))                 # cross-cor
 ```
 
 `geoworkosint.sim.acoustic_e2e.build_case(case, sync_error_s=0.25)` runs the Phase 6 exit gate on invented videos: recorders on clocks seconds apart, synchronised from a loudspeaker announcement, located by M4, with an injected synchronisation error identified. Evidence: [`docs/validation/phase6_calibration.json`](docs/validation/phase6_calibration.json); method card: [M4](compliance/method_cards/m4-acoustic.md).
+
+## Satellites and Doppler (Phase 7)
+
+`geoworkosint.geo.orbit` gives satellite positions and velocities from two-line elements through Skyfield's SGP4 propagator, in ITRS, with ground places converted by PROJ; range rates agree with Skyfield's own topocentric computation. `DopplerModule` (M5) locates a ground transmitter from the frequencies a satellite received over a pass and from frequency differences between two satellites, with the transmitter's oscillator offset (and optional drift) and each satellite's along-track ephemeris error integrated out, and at most one wrong reading set aside. The workbench and calibration pages offer Doppler scenarios. Evidence: [`docs/validation/phase7_calibration.json`](docs/validation/phase7_calibration.json); method card: [M5](compliance/method_cards/m5-doppler.md), which sets out the ephemeris and oscillator limitations.
+
+## Checking a run again
+
+`geoworkosint.infer.reproduce.reproduce_model_run(case, model_run_sha256)` rebuilds a recorded run from the case alone (modules, observations, priors, elevation models and the recorded cells), evaluates it again and compares the posterior and region hashes; a run made with other code is reported as `version_differs`.
 
 ## The interface
 

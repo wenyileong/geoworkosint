@@ -257,6 +257,7 @@ def _used_keys() -> set[str]:
         keys |= {f"issue.{c}" for c in re.findall(r'Issue\("(?:error|warning)", "([a-z_]+)"', src)}
     from geoworkosint.media import audio as ma, frames as mf, measure as mm, sync as ms
     keys |= {"sound.tool_onset", "sound.tool_flash_to_bang"}
+    keys |= {f"sim.gen_note_{g}" for g in ("combined", "solar", "terrain", "acoustic", "doppler")}
     tools = ("column_bearing", "skyline_point", "segment_azimuth", "length_ratio", "stated_time")
     keys |= {f"media.tool_{k}" for k in tools} | {f"media.tool_note_{k}" for k in tools}
     for mod in (mf, mm, ma, ms):

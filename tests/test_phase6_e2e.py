@@ -70,3 +70,5 @@ def test_every_reading_traces_to_a_recording_and_the_case_verifies(built):
             assert ing["type"] == "ingest" and ing["params"]["original_name"].endswith(".mkv")
     assert summary(case, out["model_run_sha256"]) == out["report"]["text"] and "M4_acoustic" in out["report"]["text"]
     assert verify_case(case.case_dir).outcome == "PASS"
+    from geoworkosint.infer.reproduce import reproduce_model_run
+    assert reproduce_model_run(case, out["model_run_sha256"])["outcome"] == "identical"

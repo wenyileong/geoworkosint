@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.0 (integration review; Phase 7: Doppler and orbital module)
+
+Integration review (before Phase 7):
+- `geoworkosint.infer.reproduce.reproduce_model_run` (INFER-08) rebuilds a recorded run from the case alone (modules, observations, priors from their layers or rasters, elevation models resampled again, the recorded cells), evaluates it again and compares the posterior and region hashes. Runs made with other code are reported as `version_differs`. Both exit-gate cases (Phases 5 and 6) and the integration case reproduce identically.
+- A new integration test observes one invented place with every module (M0 to M5) at once, fuses them with a reference-layer prior, records, summarises, reproduces and verifies the run, and checks that modules sharing a kind of observation (positions in M1 and M4) report, rather than silently use, observations meant for another.
+- Fixed while integrating: the workbench, calibration page and About information knew only M0 and M1 (they now offer every generator: UI-06); scenario files from newer generators could not be reopened; Doppler scenarios held floating-point times and could not be written canonically; M3 constraints did not name their elevation model's source and grid (`TerrainModule.dem_params`, `from_case`); the case page did not show what each derived object is (a new Role column); M4 now warns about recorder positions no reading uses.
+- The linear Gaussian marginal with at most one gross reading is shared by M4 and M5 (`modules._gaussian`); M4's results are unchanged.
+
+Phase 7:
+- `geoworkosint.geo.orbit` (ORBIT-01): satellite positions and velocities from two-line elements through Skyfield's SGP4 propagator in ITRS, ground places through PROJ; elements validated with checksums; range and range rate agree with Skyfield's topocentric rates to 1e-6 m/s. Invented elements come from `sgp4`'s own initialiser and exporter.
+- `geoworkosint.modules.DopplerModule` (M5, MOD-07): received frequencies and frequency differences (FDOA); oscillator offset, optional linear drift and each satellite's along-track timing error integrated out exactly; the place within each cell averaged as in M4; at most one gross reading. Observation kinds `orbital_elements` and `frequency_difference` (the existing `frequency` kind carries received frequencies).
+- Doppler scenarios (SIM-05): an invented satellite on a pass over a hidden transmitter, with hidden offset, drift and ephemeris error; optionally a second satellite in formation for FDOA. Offered in the workbench and calibration pages.
+- Exit gate met: M5 calibrates within tolerance in five configurations (one pass; FDOA; drift with a 0.3 s ephemeris error; gross readings; 10 Hz readings), with each configuration on its own seeds; the method card documents the ephemeris and oscillator limitations. Evidence in `docs/validation/phase7_calibration.json`.
+- Compliance: features ORBIT-01, MOD-07, SIM-05, INFER-08 and UI-06; requirements R-054 to R-056; planned tests for the Phase 8 review and export requirements (R-026, R-027); threat TM-29; licence register adds `sgp4` (MIT), now declared in the `solar` extra; method card for M5.
+- Findings while building Phase 7:
+  - For a single pass, the place mirrored across the ground track was expected to fit as well as the truth; with readings to a few hertz the Earth's rotation during the pass makes it fit far worse (log-likelihood lower by several hundred). The method card says when the ambiguity can return.
+  - The first evidence run reused the same seeds for every configuration, so its configurations were not independent samples, and FDOA's Kolmogorov-Smirnov distance sat just above the 1 per cent threshold (0.117 against 0.115). Fresh seeds gave 0.047 in a separate check and 0.070 in the recorded evidence; a fine regular grid on the same seeds agreed with the engine; the evidence script now gives each configuration its own seeds. (The Phase 5 and 6 scripts share seeds across configurations in the same way; their margins are wider.)
+
 ## 0.8.0 (Phase 6: acoustic module)
 
 - `geoworkosint.media.audio` (MEDIA-04): sound decoded by ffmpeg in isolated workers at a stated rate, mono, keeping the file's timestamps, so onset times agree with frame times; waveform envelope and spectrogram; onset proposals from a short-term to long-term energy ratio; marked events (`acoustic_onset`, `flash_to_bang`) through one function, stored as derivatives of the recording; event files from the interface recorded only if they recompute identically.

@@ -67,12 +67,38 @@ class TerrainModule:
             out[key] = v
         return out
 
+    @staticmethod
+    def dem_params(dem) -> dict:
+        """Parameters naming an elevation grid fully: its digest, the object it was resampled from and the
+        grid itself. With these in a constraint, a model run can be reproduced from the case alone."""
+        d = dem.describe()
+        return {"dem_sha256": dem.digest(), "dem_source_sha256": d["source_sha256"], "dem_centre_lat_deg": d["centre"]["lat_deg"],
+                "dem_centre_lon_deg": d["centre"]["lon_deg"], "dem_half_width_m": d["half_width_m"], "dem_step_m": d["step_m"]}
+
+    @classmethod
+    def from_case(cls, case, params: dict) -> "TerrainModule":
+        """Rebuild the module for a recorded constraint: resample the named source object of ``case`` again."""
+        from ..geo import GeoPoint
+        from ..geodata.terrain import prepare_dem
+        need = ("dem_source_sha256", "dem_centre_lat_deg", "dem_centre_lon_deg", "dem_half_width_m", "dem_step_m")
+        if any(k not in params for k in need):
+            raise InputError([Issue("error", "dem_missing", "the constraint does not name its elevation model's source and grid")])
+        src = params["dem_source_sha256"]
+        dem = prepare_dem(case.read_for_analysis(src, "reproducing a model run"), "dem.tif", src,
+                          GeoPoint(float(params["dem_centre_lat_deg"]), float(params["dem_centre_lon_deg"])),
+                          float(params["dem_half_width_m"]), float(params["dem_step_m"]))
+        if dem.digest() != params.get("dem_sha256"):
+            raise InputError([Issue("error", "dem_mismatch", "the elevation model resampled again differs from the one recorded")])
+        return cls(dem)
+
     def parse(self, observations: list[dict], params: dict):
         issues: list[Issue] = []
         if self.dem is None:
             issues.append(Issue("error", "dem_missing", "M3 needs an elevation model"))
         elif params.get("dem_sha256") != self.dem.digest():
             issues.append(Issue("error", "dem_mismatch", "dem_sha256 does not name the elevation model given to the module"))
+        elif "dem_source_sha256" in params and any(str(params.get(k)) != str(v) for k, v in self.dem_params(self.dem).items()):
+            issues.append(Issue("error", "dem_mismatch", "the elevation model's source or grid differs from the parameters"))
         settings = self.settings(params, issues)
         pts, frames = [], set()
         for i, ob in enumerate(observations):

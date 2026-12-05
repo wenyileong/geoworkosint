@@ -216,7 +216,7 @@ def build_case(case, seed: int = 1, *, workdir: str | Path | None = None) -> dic
         Constraint(GeometryModule(), positions + bearings, {"mode": "resection", "outlier_probability": "0.02"}, "M1_geometry"),
         Constraint(SolarModule(), [time_obs] + s_obs, {"outlier_probability": "0"}, "M2_solar"),
         Constraint(TerrainModule(dem), skyline, {"eye_height_m": "1.6", "max_range_m": spec["max_range_m"], "outlier_probability": "0.02",
-                                                 "dem_sha256": dem.digest()}, "M3_terrain"),
+                                                 **TerrainModule.dem_params(dem)}, "M3_terrain"),
     ]
     post = infer(centre, REGION_HALF, constraints, target_m=2.0)    # the landmark fix is a few metres across
     diag = run_all(post)

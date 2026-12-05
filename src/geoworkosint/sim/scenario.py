@@ -298,8 +298,91 @@ def acoustic(seed: int, params: dict | None = None) -> Scenario:
                     {"M4_acoustic": {"outlier_probability": stated, "outlier_range_s": p["outlier_range_s"]}})
 
 
+DOPPLER_DEFAULTS = {"region": {"lat_deg": "3.139", "lon_deg": "101.6869", "half_width_m": "50000"}, "satellites": 1,
+                    "nominal_frequency_hz": "400000000", "frequency_sigma_hz": "2", "timing_sigma_s": "0.05", "step_s": "10",
+                    "min_elevation_deg": "10", "drift": "no", "fdoa": "no", "fdoa_sigma_hz": "1", "outlier_probability": "0",
+                    "epoch": "1780272000"}
+
+
+def _pass_times(line1, line2, lat, lon, start, step, min_el):
+    """Reading times of the first pass over (lat, lon) after ``start`` rising above 20 degrees, sampled every
+    ``step`` seconds while above ``min_el``; None if there is none within two days."""
+    from ..geo.orbit import elevation, itrs_states, satellite
+    sat = satellite(line1, line2)
+    grid = np.arange(start, start + 2 * 86400, 20.0)
+    p, _ = itrs_states(sat, grid)
+    el = elevation(p, lat, lon)
+    above = el > min_el
+    k = 0
+    while k < grid.size:
+        if above[k]:
+            j = k
+            while j < grid.size and above[j]:
+                j += 1
+            if el[k:j].max() > 20 and k > 0 and j < grid.size:
+                t = np.arange(grid[k - 1], grid[j], step)
+                pe, _ = itrs_states(sat, t)
+                keep = elevation(pe, lat, lon) > min_el
+                return t[keep]
+            k = j
+        k += 1
+    return None
+
+
+def doppler(seed: int, params: dict | None = None) -> Scenario:
+    """A hidden ground transmitter with an unknown oscillator offset (and optional drift), received by one or
+    two invented satellites on a pass; optionally frequency differences between two satellites in formation.
+    The satellites' published elements are propagated with a hidden along-track timing error."""
+    from ..geo import LocalFrame
+    from ..geo.orbit import make_elements
+    from ..modules.m5_doppler import DopplerModule
+    p = {**DOPPLER_DEFAULTS, **(params or {})}
+    rng = _rng("doppler", seed)
+    reg = p["region"]
+    centre = GeoPoint(float(Decimal(reg["lat_deg"])), float(Decimal(reg["lon_deg"])))
+    half = float(Decimal(reg["half_width_m"]))
+    frame = LocalFrame(centre)
+    e0, n0 = rng.uniform(-0.6 * half, 0.6 * half, 2)
+    lat, lon, _ = frame.to_geodetic(e0, n0, 0.0)
+    hidden = GeoPoint(float(lat), float(lon))
+    epoch = float(Decimal(p["epoch"])) + 86400.0 * int(rng.integers(0, 30))
+    step, min_el, tsd = float(Decimal(p["step_s"])), float(Decimal(p["min_elevation_deg"])), float(Decimal(p["timing_sigma_s"]))
+    fdoa = p["fdoa"] == "yes"
+    nsat = max(int(p["satellites"]), 2 if fdoa else 1)
+    for attempt in range(50):
+        l1, l2 = make_elements(int(seed) * 100 + attempt, epoch)
+        times = _pass_times(l1, l2, hidden.lat_deg, hidden.lon_deg, epoch + float(rng.uniform(0, 3600)), step, min_el)
+        if times is not None and times.size >= 8:
+            break
+    else:
+        raise RuntimeError("no pass found for this seed")
+    sats = [{"satellite_id": "SAT1", "line1": l1, "line2": l2, "timing_error_s": float(rng.normal(0, tsd))}]
+    tmap = {"SAT1": [_d(float(t), 3) for t in times]}
+    for k in range(1, nsat):
+        # a second satellite trailing in the same orbit (as in a formation), its own timing error
+        m1, m2 = make_elements(int(seed) * 100 + attempt, epoch, mean_anomaly_offset_deg=-2.0 * k, number_offset=k)
+        sats.append({"satellite_id": f"SAT{k + 1}", "line1": m1, "line2": m2, "timing_error_s": float(rng.normal(0, tsd))})
+        t2 = _pass_times(m1, m2, hidden.lat_deg, hidden.lon_deg, times[0] - 600, step, min_el)
+        tmap[f"SAT{k + 1}"] = [] if fdoa or t2 is None else [_d(float(t), 3) for t in t2]
+    truth = {"unknown": {k: v for k, v in hidden.to_record().items() if k != "h_m"},
+             "region": {**{k: v for k, v in centre.to_record().items() if k != "h_m"}, "half_width_m": _d(half, 3)},
+             "satellites": [{**s, "timing_error_s": _d(s["timing_error_s"], 6)} for s in sats],
+             "times": {k: v for k, v in tmap.items() if v}, "nominal_frequency_hz": p["nominal_frequency_hz"],
+             "offset_hz": _d(float(rng.uniform(-2000, 2000)), 3),
+             "drift_hz_per_s": _d(float(rng.uniform(-0.5, 0.5)) if p["drift"] == "yes" else 0.0, 6)}
+    if fdoa:
+        truth["fdoa_times"] = [_d(float(t), 3) for t in times[::2]]
+        truth["times"] = {"SAT1": tmap["SAT1"]}
+    noise = {k: p[k] for k in ("frequency_sigma_hz", "timing_sigma_s", "fdoa_sigma_hz", "outlier_probability")}
+    obs = DopplerModule().simulate(truth, noise, rng)
+    mp = {"nominal_frequency_hz": p["nominal_frequency_hz"], "outlier_probability": p["outlier_probability"]}
+    if p["drift"] == "yes":
+        mp["drift_sigma_hz_per_s"] = "1"
+    return Scenario("doppler", DopplerModule.version, seed, p, truth, noise, obs, {"M5_doppler": mp})
+
+
 GENERATORS: dict[str, Callable[[int, dict | None], Scenario]] = {"geometry": geometry, "combined": combined, "solar": solar,
-                                                                  "terrain": terrain, "acoustic": acoustic}
+                                                                  "terrain": terrain, "acoustic": acoustic, "doppler": doppler}
 
 
 def generate(generator: str, seed: int, params: dict | None = None) -> Scenario:

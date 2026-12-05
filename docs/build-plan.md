@@ -634,6 +634,8 @@ Effort is given as relative size (S, M, L, XL) rather than dates, because AI-ass
 
 **Exit gate:** synthetic passes calibrated; method card documents ephemeris and oscillator limitations.
 
+**Integration review and Phase 7 as built (version 0.9.0).** Before Phase 7 the modules were exercised together: one invented place observed by M0 to M5 at once, fused with a reference-layer prior, recorded, summarised, reproduced from the case alone (`infer.reproduce`) and verified. The review found and fixed: the workbench, calibration and About information knew only M0 and M1; scenario files from the newer generators could not be reopened, and Doppler scenarios were not canonical (floating-point times); M3 constraints did not name their elevation model fully enough to be rebuilt; the case page did not show what each derived object is. Phase 7 delivers the orbit wrapper as `geo.orbit` (beside `geo.sun`, rather than `modules.orbital`), M5 with Doppler and FDOA, and Doppler scenarios; the linear Gaussian marginal shared by M4 and M5 is in `modules._gaussian`.
+
 ### Phase 8: Reasoning, review, reporting and export (size L)
 
 | WP | Work package | Deliverable |

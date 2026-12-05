@@ -132,7 +132,7 @@ def locate(case_dir: Path | str, path: Path | str) -> ObjectRecord | None:
     return build_inventory(case_dir, check_integrity=True).get(sha)
 
 
-CSV_COLUMNS = ("sha256", "status", "integrity", "first_seq", "names", "methods", "parents", "children",
+CSV_COLUMNS = ("sha256", "status", "integrity", "first_seq", "names", "methods", "roles", "parents", "children",
                "views", "derivations", "exports", "last_use_utc")
 
 
@@ -146,6 +146,7 @@ def to_rows(records: dict[str, ObjectRecord]) -> list[dict[str, Any]]:
             "first_seq": r.first_seq,
             "names": "; ".join(r.names),
             "methods": "; ".join(sorted({a["method"] for a in r.acquisitions})),
+            "roles": "; ".join(sorted({a["role"] for a in r.acquisitions if a.get("role")})),
             "parents": "; ".join(r.parents),
             "children": "; ".join(r.children),
             "views": sum(u.kind == "view" for u in r.uses),

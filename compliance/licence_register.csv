@@ -31,3 +31,4 @@ pmtiles,BSD-3-Clause,A,import,N,test,5,2026-12-05,Python reader and converter us
 maplibre-gl,BSD-3-Clause,A,import,Y,bundled:web,5,2026-12-05,CSP build vendored unmodified in ui/web/vendor with a hash manifest and licence file; loaded only for map views
 pmtiles (JavaScript),BSD-3-Clause,A,import,Y,bundled:web,5,2026-12-05,Browser reader for PMTiles vendored unmodified in ui/web/vendor; licence text reproduced from the protomaps/PMTiles repository
 Playwright,Apache-2.0,A,test-only,N,external,5,2026-12-05,Optional browser tests of the map and measuring pages; skipped when no browser is installed
+sgp4,MIT,A,import,N,optional:solar,7,2026-12-05,SGP4 propagator (Rhodes) used through Skyfield's EarthSatellite; installed with skyfield

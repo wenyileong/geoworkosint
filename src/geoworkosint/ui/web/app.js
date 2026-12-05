@@ -192,6 +192,8 @@
     force_tamper: "none", prior: "uniform", seed: 1 };
   function simForm(values, opts) {
     const f = {};
+    f.generator = select([["combined", "sim.gen_combined"], ["solar", "sim.gen_solar"], ["terrain", "sim.gen_terrain"], ["acoustic", "sim.gen_acoustic"], ["doppler", "sim.gen_doppler"]],
+      values.generator || "combined");
     f.mode = select([["resection", "sim.mode_resection"], ["intersection", "sim.mode_intersection"]], values.mode);
     f.frame = select([["true_north", "sim.frame_true"], ["image_axes", "sim.frame_image"]], values.frame);
     f.points = num(values.points, { min: 2, max: 30, step: 1 });
@@ -208,15 +210,20 @@
       field("sim.metadata", f.metadata, "sim.metadata_note"), field("sim.metadata_sigma", f.metadata_sigma_m),
       field("sim.tamper", f.tamper_probability, "sim.tamper_note"), field("sim.force", f.force_tamper, "sim.force_note")]);
     const sync = () => {
+      const other = f.generator.value !== "combined";
+      nodes.slice(1, 3).forEach((n) => { n.disabled = other; n.hidden = other; });
+      genNote.textContent = t("sim.gen_note_" + f.generator.value);
       if (f.mode.value === "intersection") f.frame.value = "true_north"; f.frame.disabled = f.mode.value === "intersection";
       const off = f.metadata.value === "no"; [f.metadata_sigma_m, f.tamper_probability, f.force_tamper].forEach((x) => { x.disabled = off; });
     };
-    f.mode.addEventListener("change", sync); f.metadata.addEventListener("change", sync); sync();
-    const nodes = [el("fieldset", { class: "plain-fieldset" }, [el("legend", { i18n: "sim.bearings_group" }),
+    const genNote = el("p", { class: "small muted" });
+    f.mode.addEventListener("change", sync); f.metadata.addEventListener("change", sync); f.generator.addEventListener("change", sync);
+    const nodes = [el("div", {}, [field("sim.generator", f.generator), genNote]), el("fieldset", { class: "plain-fieldset" }, [el("legend", { i18n: "sim.bearings_group" }),
       field("sim.mode", f.mode, "sim.mode_note"), field("sim.frame", f.frame, "sim.frame_note"), field("sim.points", f.points),
       el("div", { class: "pair" }, [field("sim.min_distance", f.min_distance_m), field("sim.max_distance", f.max_distance_m)]),
       field("sim.sigma", f.sigma_deg, "sim.sigma_note"), field("sim.outliers", f.outlier_probability, "sim.outliers_note"),
       field("sim.point_sigma", f.point_sigma_m, "sim.point_sigma_note")]), metaBox];
+    sync();
     if (opts && opts.prior) {
       f.prior = select([["uniform", "sim.prior_uniform"], ["demo_land", "sim.prior_land"]], values.prior);
       nodes.push(field("sim.prior", f.prior, "sim.prior_note"));
@@ -228,7 +235,7 @@
       for (const k of ["points", "min_distance_m", "max_distance_m", "sigma_deg", "outlier_probability", "point_sigma_m", "metadata_sigma_m", "tamper_probability"]) p[k] = f[k].value;
       return p;
     };
-    return { f, nodes, read };
+    return { f, nodes, read, generator: () => f.generator.value };
   }
   function renderSimulator(main) {
     main.append(...header("simulator"));
@@ -240,10 +247,10 @@
     const generate = async (seed) => {
       if (seed !== undefined) form.f.seed.value = String(seed);
       const params = form.read();
-      S.sim = Object.assign({}, params, { seed: Number(form.f.seed.value), prior: form.f.prior.value });
+      S.sim = Object.assign({}, params, { seed: Number(form.f.seed.value), prior: form.f.prior.value, generator: form.generator() });
       go.classList.add("busy"); go.disabled = true;
       try {
-        S.scenario = await api("POST", "scenarios/generate", { seed: Number(form.f.seed.value), params, prior: form.f.prior.value });
+        S.scenario = await api("POST", "scenarios/generate", { seed: Number(form.f.seed.value), params, prior: form.f.prior.value, generator: form.generator() });
         S.reveal = false; drawScenario(result);
       } catch (e) { fail(e); } finally { go.classList.remove("busy"); go.disabled = false; }
     };
@@ -401,7 +408,7 @@
     go.addEventListener("click", async () => {
       S.calibRuns = Number(runs.value); S.calibFirst = Number(first.value);
       try {
-        const r = await api("POST", "calibration", { params: form.read(), runs: Number(runs.value), first_seed: Number(first.value) });
+        const r = await api("POST", "calibration", { params: form.read(), runs: Number(runs.value), first_seed: Number(first.value), generator: form.generator() });
         S.job = r.job_id; go.disabled = true; prog.hidden = false; poll(prog, go, result);
       } catch (e) { fail(e); }
     });
@@ -445,7 +452,7 @@
         { key: "col.contained", num: true, id: "contained" }, { key: "col.share", num: true, get: (r) => pct(r.share) },
         { key: "col.band", get: (r) => pct(r.band[0]) + " " + t("chart.to") + " " + pct(r.band[1]) }],
       Object.entries(lv).map(([level, v]) => Object.assign({ level }, v))),
-      el("p", { class: "muted small mono break", text: t("cal.settings_used", { params: JSON.stringify(c.params), first: c.first_seed }) })]));
+      el("p", { class: "muted small mono break", text: t("cal.settings_used", { params: (c.generator ? c.generator + " " : "") + JSON.stringify(c.params), first: c.first_seed }) })]));
     box.replaceChildren(...kids);
 
     // coverage curve: share of runs whose truth lies inside the region at each nominal level
@@ -848,7 +855,7 @@
       el("div", { class: "spacer" }),
       el("div", { class: "card" }, [el("h2", { i18n: "cases.objects" }), r.inventory_error ? el("p", { class: "err-text", text: r.inventory_error }) : null,
         table([{ key: "col.sha256", cls: "mono", get: (o) => o.sha256.slice(0, 16) }, { key: "col.status", id: "status" }, { key: "col.integrity", id: "integrity" },
-          { key: "col.names", id: "names" }, { key: "col.methods", id: "methods" }, { key: "col.views", num: true, id: "views" },
+          { key: "col.names", id: "names" }, { key: "col.methods", id: "methods" }, { key: "col.roles", id: "roles" }, { key: "col.views", num: true, id: "views" },
           { key: "col.derivations", num: true, id: "derivations" }, { key: "col.exports", num: true, id: "exports" }, { key: "col.last_use", id: "last_use_utc" }], r.objects)]));
   }
 
