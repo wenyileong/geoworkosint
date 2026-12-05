@@ -14,7 +14,7 @@ Combines the likelihoods of analysis modules with an explicit prior into a poste
 2. **Fusion.** Log posterior density = sum of log prior densities + sum of module log-likelihoods. Priors are objects with a name and parameters; with several, the record names a product of components. The uniform prior over the region is explicit (`uniform_region`).
 3. **Probabilities.** A cell's probability is its density times its area, normalised over the region.
 4. **Credible regions.** The region at level L is the set of cells of highest density holding at least L of the probability (ranking by density, not by cell probability, gives the smallest area on unequal cells). The most likely cell is a summary only.
-5. **Diagnostics.** Leave-one-out overlap (Bhattacharyya coefficient) and shift of the most likely cell; conflict when one constraint and the rest overlap below 0.01; posterior forgery probability of each metadata tag given the other constraints (flag above 0.9); M1 bearings with residuals above four standard deviations at the most likely cell (after removing the heading for image-axes bearings); uncertainties halved and doubled; tamper probabilities of 0.01, 0.1 and 0.5. All on the run's final cells.
+5. **Diagnostics.** Leave-one-out overlap (Bhattacharyya coefficient) and shift of the most likely cell; conflict when one constraint and the rest overlap below 0.01 and neither holds 5 per cent of its probability inside the other's 99 per cent region; posterior forgery probability of each metadata tag given the other constraints (flag above 0.9); M1 bearings with residuals above four standard deviations at the most likely cell (after removing the heading for image-axes bearings); uncertainties halved and doubled; tamper probabilities of 0.01, 0.1 and 0.5. All on the run's final cells.
 6. **Records.** One `derive` event per run, with the source objects and every reference layer used as inputs, and as outputs the observation records, constraint records, the posterior (cells and probabilities as decimal strings), one object per credible region, the diagnostics and the model-run record naming the posterior and regions by SHA-256. Records are validated against their schemas first.
 
 ## Assumptions
@@ -49,3 +49,4 @@ T-INFER-001: cells tile the region, splitting preserves area and lookup, refinem
 ## Change history
 
 - 2026-12-05: Created with Phase 4 (version 0.6.0).
+- 2026-12-05 (version 0.7.0): a conflict now also needs each side to hold less than 5 per cent of its probability inside the other's 99 per cent region. A broad solar constraint was flagged against a sharp fix it contained, because the overlap of a vague and a precise distribution is small even when they agree. Each conflict row reports both shares.

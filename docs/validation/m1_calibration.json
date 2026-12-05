@@ -1,7 +1,7 @@
 {
- "application_version": "0.4.1",
+ "application_version": "0.7.0",
  "module": "M1_geometry",
- "module_version": "1.0.0",
+ "module_version": "1.1.0",
  "libraries": {
   "geographiclib": "2.1",
   "pyproj": "3.8.0",
@@ -35,7 +35,7 @@
    "ks_distance": 0.0445,
    "ks_critical_1pct": 0.0815,
    "median_error_m": 26.91,
-   "seconds": 29.4
+   "seconds": 25.5
   },
   "intersection_true_north": {
    "params": {
@@ -65,7 +65,7 @@
    "ks_distance": 0.0445,
    "ks_critical_1pct": 0.0815,
    "median_error_m": 26.91,
-   "seconds": 28.9
+   "seconds": 26.3
   },
   "resection_outliers_0.1": {
    "params": {
@@ -95,7 +95,7 @@
    "ks_distance": 0.0508,
    "ks_critical_1pct": 0.0815,
    "median_error_m": 31.77,
-   "seconds": 28.4
+   "seconds": 25.9
   },
   "resection_point_sigma_50m": {
    "params": {
@@ -125,7 +125,7 @@
    "ks_distance": 0.0471,
    "ks_critical_1pct": 0.0815,
    "median_error_m": 48.63,
-   "seconds": 28.7
+   "seconds": 25.4
   },
   "resection_image_axes": {
    "params": {
@@ -156,7 +156,7 @@
    "ks_distance": 0.0634,
    "ks_critical_1pct": 0.1153,
    "median_error_m": 58.16,
-   "seconds": 181.0
+   "seconds": 12.9
   }
  }
 }

@@ -49,6 +49,7 @@ ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/api/basemaps/{id}/style.json", "a MapLibre style whose sources are on this computer only"),
     ("GET", "/api/basemaps/{id}/tiles/{z}/{x}/{y}", "one MBTiles tile (204 when absent)"),
     ("GET", "/api/basemaps/{id}/archive", "a PMTiles archive, by HTTP range"),
+    ("GET", "/api/media/{id}/frames/{n}", "one frame of an open image or video as PNG (the page blurs it until revealed)"),
     ("POST", "/api/geodesic/inverse", "distance and azimuths between two points {lat1, lon1, lat2, lon2}"),
     ("POST", "/api/geodesic/direct", "the point reached along an azimuth {lat, lon, azimuth, distance}"),
     ("POST", "/api/scenarios/generate", "a synthetic geometry scenario and its fitted likelihood {seed, params}"),
@@ -58,6 +59,9 @@ ROUTES: tuple[tuple[str, str, str], ...] = (
     ("POST", "/api/cases/inspect", "verify a case folder and list its objects, read-only {path}"),
     ("POST", "/api/geodata/preview", "read a reference layer file and show what an import would record {path, meta}"),
     ("POST", "/api/basemaps/open", "open an MBTiles or PMTiles file on this computer as a basemap {path}"),
+    ("POST", "/api/media/open", "open an image or video on this computer for measuring, read-only {path}"),
+    ("POST", "/api/media/measure", "the observation one measured item gives {lens, item}"),
+    ("POST", "/api/media/file", "the measurement file of a frame, for download {id, frame, lens, items}"),
     ("POST", "/api/quit", "stop the server"),
 )
 
@@ -85,6 +89,7 @@ class AppServer(ThreadingHTTPServer):
         self.jobs = api.Jobs()
         self.web = i18n.web_dir()
         self.basemaps = api.Basemaps()
+        self.media = api.Media()
 
     @property
     def url(self) -> str:
@@ -134,6 +139,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path.startswith("/api/basemaps/") and path.count("/") >= 4:
                 return self._basemap(path)
+            parts = [unquote(p) for p in path.split("/") if p]
+            if len(parts) == 5 and parts[:2] == ["api", "media"] and parts[3] == "frames" and parts[4].isdigit():
+                return self._send(200, self.server.media.frame(parts[2], int(parts[4])), "image/png")
             if path.startswith("/api/"):
                 return self._json(200, self._get_api(path[5:]))
             return self._static(path)
@@ -245,6 +253,9 @@ class Handler(BaseHTTPRequestHandler):
             ("cases", "inspect"): lambda: api.case_inspect(body),
             ("geodata", "preview"): lambda: api.geodata_preview(body),
             ("basemaps", "open"): lambda: self.server.basemaps.open(body),
+            ("media", "open"): lambda: self.server.media.open(body),
+            ("media", "measure"): lambda: api.media_measure(body),
+            ("media", "file"): lambda: api.media_file(body, self.server.media),
         }
         key = tuple(parts)
         if key in table:

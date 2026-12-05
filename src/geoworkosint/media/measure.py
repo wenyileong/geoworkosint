@@ -221,6 +221,80 @@ def record_measurements(case, frame_sha256: str, lens: Lens | None, items: list[
     return {"measurement_set_sha256": ev["outputs"][0]["sha256"], "event": ev}
 
 
+# --------------------------------------------------------------------------- items: one record per pick
+TOOLS = ("column_bearing", "skyline_point", "segment_azimuth", "length_ratio", "stated_time")
+
+
+def lens_from_record(rec: dict | None) -> Lens | None:
+    if rec is None:
+        return None
+    try:
+        return Lens(int(rec["width"]), int(rec["height"]), _f(rec["focal_px"], "focal_px", 0.01),
+                    _f(rec.get("focal_sigma_px", "0"), "focal_sigma_px", 0), _f(rec["cx"], "cx"), _f(rec["cy"], "cy"),
+                    str(rec.get("source", "stated")), dict(rec.get("distortion") or {}))
+    except (KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, MeasureError):
+            raise
+        raise MeasureError("lens_invalid", "the lens record is incomplete") from None
+
+
+def canonical_lens(lens: Lens | None) -> Lens | None:
+    """The lens as its record reads back, so that a stored measurement set can be recomputed exactly."""
+    return None if lens is None else lens_from_record(lens.record())
+
+
+def run_item(item: dict, lens: Lens | None) -> dict:
+    """The observation a measured item gives: the one place where items become observations, used by the
+    interface, by scripts and when a downloaded measurement file is recorded (so the file's observations
+    are recomputed, never trusted as written)."""
+    if not isinstance(item, dict) or item.get("tool") not in TOOLS:
+        raise MeasureError("tool_unknown", "unknown measuring tool")
+    tool = item["tool"]
+    if tool in ("column_bearing", "skyline_point") and lens is None:
+        raise MeasureError("lens_missing", "this tool needs the camera's lens")
+    try:
+        if tool == "column_bearing":
+            return column_bearing(lens, item["x"], item["y"], item["sigma_px"], item.get("point_id", "P"))
+        if tool == "skyline_point":
+            return skyline_point(lens, item["x"], item["y"], item["sigma_px"], pitch_deg=item.get("pitch_deg", "0"),
+                                 pitch_sigma_deg=item.get("pitch_sigma_deg", "0"), profile_id=item.get("profile_id", "skyline"))
+        if tool == "segment_azimuth":
+            return segment_azimuth(item["p0"], item["p1"], item["sigma_px"], image_up_azimuth_deg=item["image_up_azimuth_deg"],
+                                   image_up_sigma_deg=item.get("image_up_sigma_deg", "0"), object_id=item.get("object_id", "object"))
+        if tool == "length_ratio":
+            return length_ratio(item["numerator"], item["denominator"], item["sigma_px"], object_id=item.get("object_id", "object"),
+                                denominator_sigma_rel=item.get("denominator_sigma_rel", "0"))
+        t, sd = _f(item["unix_s"], "unix_s", 0), _f(item["sigma_s"], "sigma_s", 0.001, 86400 * 366)
+        return {"kind": "event_time", "value": {"unix_s": decimal_str(t, 3)}, "units": "second",
+                "uncertainty": {"type": "normal", "sigma": decimal_str(sd, 3)},
+                "reference_frame": {"angle": "not_applicable", "time": "utc", "datum": "not_applicable"}}
+    except KeyError as exc:
+        raise MeasureError("item_incomplete", f"the item lacks {exc.args[0]}") from None
+
+
+def measurement_file(media: dict, lens: Lens | None, items: list[dict]) -> dict:
+    """The file the interface downloads: the picks, the lens and what they give, with the source named.
+    The lens is taken as recorded (decimal strings), so recording the file recomputes the same values."""
+    lens = canonical_lens(lens)
+    return {"format": FORMAT, "source": media, "lens": lens.record() if lens else None, "items": items,
+            "observations": [run_item(i, lens) for i in items]}
+
+
+def record_measurement_file(case, frame_sha256: str, doc: dict, *, justification: str = "") -> dict:
+    """Record a downloaded measurement file against a frame already stored in ``case``. The observations
+    are recomputed from the items; a file whose observations differ (edited by hand, or made by another
+    version) is refused."""
+    if not isinstance(doc, dict) or doc.get("format") != FORMAT:
+        raise MeasureError("set_invalid", "not a measurement file")
+    lens = lens_from_record(doc.get("lens"))
+    items = list(doc.get("items") or [])
+    observations = [run_item(i, lens) for i in items]
+    if canonicalize(observations) != canonicalize(doc.get("observations") or []):
+        raise MeasureError("set_mismatch", "the file's observations do not follow from its items")
+    return record_measurements(case, frame_sha256, lens, items, observations,
+                               justification=justification or f"measurements from file ({(doc.get('source') or {}).get('file', '')})")
+
+
 def _version() -> str:
     from .. import __version__
     return __version__

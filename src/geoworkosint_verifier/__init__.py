@@ -4,4 +4,4 @@ This package must never import ``geoworkosint``: it is the independent check.
 The main application imports the shared primitives from here instead.
 """
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"

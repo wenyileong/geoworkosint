@@ -20,6 +20,13 @@ Observations are record parts (see ``modules.base``):
 Parameters: ``mode`` (``resection`` or ``intersection``), ``outlier_probability`` (decimal string, default
 "0": the chance that a bearing is a gross error, modelled as uniform over the circle) and, for relative
 bearings, ``heading_step_deg`` (default: the smaller of 1 and half the smallest bearing sigma; the trapezoidal sum of a smooth periodic integrand is accurate far beyond that step).
+
+Relative bearings and the unknown heading (1.1.0). When every relative bearing has a normal uncertainty of
+at most 20 degrees and there are at most 12 of them, the heading is integrated out exactly: the product of
+the mixtures (1 - eps) N(h; a_i - t_i, s_i) + eps / 360 is expanded over the subsets of bearings treated as
+genuine, and each product of normal densities in h has a closed-form integral (the wrapping of the circle is
+neglected, which is exact to far below rounding at these widths). Otherwise, or when ``heading_step_deg`` is
+given, the sum over a heading grid of 1.0.0 is used. The recorded parameters say which (``heading_integration``).
 """
 
 from __future__ import annotations
@@ -88,7 +95,7 @@ def _spread(unc: dict | None, index: int, issues: list[Issue]) -> tuple[str, flo
 
 class GeometryModule:
     name = "M1_geometry"
-    version = "1.0.0"
+    version = "1.1.0"
     method_card = "compliance/method_cards/m1-geometry.md"
 
     # ------------------------------------------------------------------ inputs
@@ -228,15 +235,19 @@ class GeometryModule:
                 else:
                     spread = np.minimum(b.spread + extra * np.sqrt(3.0), CAP_SIGMA_DEG)
             terms.append((b, az, spread))
+        exact = None
         if parsed["relative"]:
-            values = self._marginal_over_heading(terms, eps, params)
+            exact = None if "heading_step_deg" in params else self._marginal_exact(terms, eps, grid.shape)
+            values = exact if exact is not None else self._marginal_over_heading(terms, eps, params)
         else:
             values = np.zeros(grid.shape)
             for b, az, spread in terms:
                 values = values + self._log_density(angle_difference(b.azimuth, az), b.kind, spread, eps)
         record_params = {"mode": mode, "outlier_probability": decimal_str(eps, 12)}
         if parsed["relative"]:
-            record_params["heading_step_deg"] = decimal_str(self._heading_step(terms, params), 6)
+            record_params["heading_integration"] = "exact" if exact is not None else "grid"
+            if exact is None:
+                record_params["heading_step_deg"] = decimal_str(self._heading_step(terms, params), 6)
         return LogLikelihoodField(grid, values, self.name, self.version, record_params)
 
     @staticmethod
@@ -249,6 +260,42 @@ class GeometryModule:
         if not 0.01 <= step <= 5.0:
             raise InputError([Issue("error", "heading_step_range", "heading_step_deg must be between 0.01 and 5")])
         return step
+
+    EXACT_MAX_BEARINGS = 12
+    EXACT_MAX_SIGMA_DEG = 20.0
+
+    def _marginal_exact(self, terms, eps: float, shape) -> np.ndarray | None:
+        """log of (1/360) times the integral over the heading of the product of bearing densities, in closed
+        form for normal uncertainties (see the module notes); None when the conditions do not hold."""
+        n = len(terms)
+        if n > self.EXACT_MAX_BEARINGS or any(b.kind != "normal" for b, _, _ in terms):
+            return None
+        sig = [np.broadcast_to(np.asarray(sp, dtype=float), shape) for _, _, sp in terms]
+        if max(float(np.max(s)) for s in sig) > self.EXACT_MAX_SIGMA_DEG:
+            return None
+        mu = [angle_difference(az, b.azimuth) for b, az, _ in terms]        # the heading each bearing implies
+        w = [1.0 / s ** 2 for s in sig]
+        log_g, log_u = (np.log1p(-eps), np.log(eps / 360.0)) if eps > 0 else (0.0, -np.inf)
+        total = np.full(shape, -np.inf)
+        masks = range(1 << n) if eps > 0 else [(1 << n) - 1]
+        for mask in masks:
+            S = [i for i in range(n) if mask >> i & 1]
+            k = len(S)
+            val = k * log_g + ((n - k) * log_u if k < n else 0.0)
+            if k == 0:
+                term = np.full(shape, val + np.log(360.0))
+            elif k == 1:
+                term = np.full(shape, val)
+            else:
+                ref = mu[S[0]]
+                d = [np.zeros(shape)] + [angle_difference(mu[j], ref) for j in S[1:]]
+                ws = [w[j] for j in S]
+                W = sum(ws)
+                m = sum(wj * dj for wj, dj in zip(ws, d)) / W
+                Q = sum(wj * (dj - m) ** 2 for wj, dj in zip(ws, d))
+                term = val - 0.5 * Q - 0.5 * (k - 1) * LOG_2PI - sum(np.log(sig[j]) for j in S) - 0.5 * np.log(W)
+            total = np.logaddexp(total, term)
+        return total - np.log(360.0)
 
     def _marginal_over_heading(self, terms, eps: float, params: dict) -> np.ndarray:
         """log of the mean over a uniform heading grid of the product of bearing densities.

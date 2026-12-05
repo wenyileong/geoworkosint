@@ -6,7 +6,7 @@ Turns bearings between an unknown point and known points into a likelihood over 
 
 ## Method version
 
-1.0.0 (Phase 3, version 0.5.0).
+1.1.0 (Phase 5, version 0.7.0); 1.0.0 from Phase 3 (version 0.5.0).
 
 ## Model
 
@@ -15,7 +15,7 @@ Turns bearings between an unknown point and known points into a likelihood over 
 3. **Bearing error.** The residual (observed minus predicted, wrapped to the interval from minus 180 to 180 degrees) has a normal density with the stated standard deviation (at most 30 degrees, where wrapping is negligible), or a uniform density for a stated half-width.
 4. **Error in a known point's position.** A known point with position uncertainty s metres at distance d widens the bearing uncertainty by atan(s / d), added in quadrature, capped at 90 degrees near the point itself (where the direction is meaningless and the likelihood close to flat). A uniform position uncertainty is converted to its standard deviation.
 5. **Gross errors.** Each bearing's density is mixed with a uniform density over the circle with weight equal to `outlier_probability`, so a single wrong bearing cannot force the answer far from the truth.
-6. **Relative bearings (image axes).** A bearing measured from a camera's optical axis says the point lies at the axis heading plus the bearing. The heading is unknown and is integrated out under a uniform prior by a trapezoidal sum over headings (default step: the smaller of 1 degree and half the smallest bearing standard deviation).
+6. **Relative bearings (image axes).** A bearing measured from a camera's optical axis says the point lies at the axis heading plus the bearing. The heading is unknown and is integrated out under a uniform prior. Since 1.1.0, when every bearing is normal with a standard deviation of at most 20 degrees and there are at most 12, the integral is exact: the product of the mixtures is expanded over the subsets of bearings taken as genuine, and each product of normal densities in the heading has a closed-form integral (the circle's wrapping is negligible at these widths). Otherwise, or when `heading_step_deg` is given, a trapezoidal sum over headings is used (default step: the smaller of 1 degree and half the smallest bearing standard deviation). The recorded parameters name the method (`heading_integration`).
 7. **Likelihood.** The log-likelihood of a cell is the sum of the log-densities of its bearings (for relative bearings, the log of the heading average of their product). Evaluation is on a square grid in a local east-north frame; the calibration harness uses a coarse grid over 1.5 times the spread of the known points, then a fine grid of six posterior standard deviations around the coarse posterior mean.
 8. **Credible regions.** Under a uniform prior over equal-area cells, the region at level L is the smallest set of cells holding at least L of the probability.
 9. **Simulation.** `simulate()` draws bearings from the true geometry with normal noise, replaces a bearing by a uniform draw with the stated gross-error probability, perturbs the reported positions of known points, and for image-axes bearings subtracts a hidden heading. Values are written as decimal strings.
@@ -54,3 +54,4 @@ T-GEO-001 to T-GEO-003: frames, decimal boundaries, geodesic round trips, agreem
 ## Change history
 
 - 2026-12-05: Created with Phase 3 (version 0.5.0).
+- 2026-12-05: 1.1.0 (version 0.7.0): exact heading integration for normal relative bearings. Measured image bearings have standard deviations near 0.1 degree, for which the heading grid needed some 10 000 steps; the exact form agrees with a fine grid to 1e-12 in log-likelihood and is several hundred times faster.

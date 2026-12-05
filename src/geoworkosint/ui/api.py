@@ -349,6 +349,126 @@ class Basemaps:
             raise ApiError(exc.code, str(exc)) from None
 
 
+# --------------------------------------------------------------------------- media (read-only measuring)
+class Media:
+    """Images and videos opened for measuring in this session. Nothing is written to a case here: the
+    measurements are downloaded as a file and recorded with ``media.measure.record_measurement_file``."""
+
+    MAX_BYTES = 500 * 1024 * 1024
+    MAX_OPEN = 4
+
+    def __init__(self) -> None:
+        self._open: dict[str, dict] = {}
+        self._frames: dict[tuple[str, int], bytes] = {}
+        self._lock = threading.Lock()
+
+    def open(self, body: dict) -> dict:
+        import hashlib
+        import secrets
+        from ..media.frames import MediaError, frame_index
+        raw = body.get("path")
+        if not isinstance(raw, str) or not raw.strip():
+            raise ApiError("path_missing", "no file given")
+        path = Path(raw.strip()).expanduser()
+        if not path.is_file():
+            raise ApiError("path_not_file", "that is not a file", path=str(path))
+        if path.stat().st_size > self.MAX_BYTES:
+            raise ApiError("file_too_large", "the file is larger than 500 MB")
+        data = path.read_bytes()
+        try:
+            index = frame_index(data, path.name)
+        except MediaError as exc:
+            raise ApiError(exc.code, str(exc)) from None
+        sha = hashlib.sha256(data).hexdigest()
+        info = {"name": path.name, "sha256": sha, "size": len(data), "frames": len(index["frames"]), "width": index["width"],
+                "height": index["height"], "frame_rate": index.get("frame_rate"),
+                "times": [f["time_s"] for f in index["frames"][:20_000]], "keys": [i for i, f in enumerate(index["frames"][:20_000]) if f["key"]]}
+        with self._lock:
+            for key, other in self._open.items():
+                if other["info"]["sha256"] == sha:
+                    return {"id": key, **other["info"]}
+            if len(self._open) >= self.MAX_OPEN:
+                old = next(iter(self._open))
+                self._open.pop(old)
+                self._frames = {k: v for k, v in self._frames.items() if k[0] != old}
+            key = secrets.token_urlsafe(12)
+            self._open[key] = {"data": data, "info": info}
+        return {"id": key, **info}
+
+    def frame(self, key: str, n: int) -> bytes:
+        from ..media.frames import MediaError, extract_frame
+        with self._lock:
+            item = self._open.get(key)
+            cached = self._frames.get((key, n))
+        if item is None:
+            raise ApiError("media_unknown", "that file is no longer open", 404)
+        if cached is not None:
+            return cached
+        if not 0 <= n < item["info"]["frames"]:
+            raise ApiError("frame_invalid", "no such frame", 404)
+        try:
+            png, _ = extract_frame(item["data"], item["info"]["name"], n)
+        except MediaError as exc:
+            raise ApiError(exc.code, str(exc)) from None
+        with self._lock:
+            if len(self._frames) > 16:
+                self._frames.pop(next(iter(self._frames)))
+            self._frames[(key, n)] = png
+        return png
+
+    def describe(self, key: str) -> dict:
+        with self._lock:
+            item = self._open.get(key)
+        if item is None:
+            raise ApiError("media_unknown", "that file is no longer open", 404)
+        return item["info"]
+
+
+def _lens(body: dict | None, width: int | None = None, height: int | None = None):
+    from ..media.measure import Lens, MeasureError
+    if not body:
+        return None
+    try:
+        w, h = int(body.get("width") or width), int(body.get("height") or height)
+        if body.get("focal_px") not in (None, ""):
+            return Lens(w, h, float(Decimal(str(body["focal_px"]))), float(Decimal(str(body.get("focal_sigma_px") or "0"))), source="stated")
+        return Lens.from_horizontal_fov(w, h, str(body.get("fov_deg")), fov_sigma_deg=str(body.get("fov_sigma_deg") or "0"), source="estimated")
+    except MeasureError as exc:
+        raise ApiError(exc.code, str(exc)) from None
+    except (TypeError, ValueError, InvalidOperation):
+        raise ApiError("lens_invalid", "the lens settings are not numbers") from None
+
+
+def media_measure(body: dict) -> dict:
+    """One measured item and the observation it gives."""
+    from ..media.measure import MeasureError, canonical_lens, run_item
+    lens = canonical_lens(_lens(body.get("lens")))
+    try:
+        obs = run_item(body.get("item") or {}, lens)
+    except MeasureError as exc:
+        raise ApiError(exc.code, str(exc)) from None
+    return {"observation": obs, "lens": lens.record() if lens else None}
+
+
+def media_file(body: dict, media: Media) -> dict:
+    """The measurement file to download for a frame of an open media file."""
+    from ..media.measure import MeasureError, measurement_file
+    info = media.describe(str(body.get("id", "")))
+    try:
+        n = int(body.get("frame", 0))
+    except (TypeError, ValueError):
+        raise ApiError("frame_invalid", "no such frame") from None
+    lens = _lens(body.get("lens"), info["width"], info["height"])
+    items = body.get("items")
+    if not isinstance(items, list) or not items:
+        raise ApiError("items_missing", "nothing has been measured")
+    try:
+        return measurement_file({"file": info["name"], "sha256": info["sha256"], "frame": n,
+                                 "time_s": info["times"][n] if n < len(info["times"]) else None}, lens, items)
+    except MeasureError as exc:
+        raise ApiError(exc.code, str(exc)) from None
+
+
 def _geo_overlay(post, frame: LocalFrame, outlines: dict[str, list], points: list[dict]) -> dict:
     """Credible-region outlines and points as WGS84 GeoJSON, for drawing over a basemap."""
     feats = []

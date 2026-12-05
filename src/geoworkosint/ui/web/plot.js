@@ -98,7 +98,7 @@
       const add = (x, y) => { if (!Number.isFinite(x) || !Number.isFinite(y)) return; x0 = Math.min(x0, x); x1 = Math.max(x1, x); const yy = ty(y); if (!Number.isFinite(yy)) return; y0 = Math.min(y0, yy); y1 = Math.max(y1, yy); };
       for (const L of spec.layers) {
         if (L.bounds === false) continue;
-        if (L.type === "image") { add(L.x0, L.y0); add(L.x1, L.y1); }
+        if (L.type === "image" || L.type === "picture") { add(L.x0, L.y0); add(L.x1, L.y1); }
         else if (L.type === "cells") L.x.forEach((x, i) => { const h = L.size[i] / 2; add(x - h, L.y[i] - h); add(x + h, L.y[i] + h); });
         else if (L.type === "points") L.data.forEach((p) => add(p.x, p.y));
         else if (L.type === "lines") L.segments.forEach((s) => { add(s[0], s[1]); add(s[2], s[3]); });
@@ -164,7 +164,7 @@
       const xlab = (x) => { const c = spec.xTicks && spec.xTicks.find((k) => k.x === x); return c ? c.label : fmtTick(x, v.x1 - v.x0, locale, false); };
       xt.forEach((x) => { const X = Math.round(px(x, r)) + 0.5; g.beginPath(); g.moveTo(X, r.t); g.lineTo(X, r.t + r.h); g.stroke(); g.fillText(xlab(x), X, r.t + r.h + 6); });
       g.textAlign = "right"; g.textBaseline = "middle";
-      yt.forEach((y) => { const Y = Math.round(r.t + r.h - (y - v.y0) / (v.y1 - v.y0) * r.h) + 0.5; g.beginPath(); g.moveTo(r.l, Y); g.lineTo(r.l + r.w, Y); g.stroke(); g.fillText(fmtTick(y, v.y1 - v.y0, locale, state.logY), r.l - 8, Y); });
+      yt.forEach((y) => { const Y = Math.round(r.t + r.h - (y - v.y0) / (v.y1 - v.y0) * r.h) + 0.5; g.beginPath(); g.moveTo(r.l, Y); g.lineTo(r.l + r.w, Y); g.stroke(); g.fillText(fmtTick(spec.yNegate ? (0 - y || 0) : y, v.y1 - v.y0, locale, state.logY), r.l - 8, Y); });
       g.textAlign = "center"; g.textBaseline = "bottom"; g.fillStyle = ink;
       if (spec.xLabel) g.fillText(spec.xLabel, r.l + r.w / 2, r.H - 4);
       if (spec.yLabel) { g.save(); g.translate(14, r.t + r.h / 2); g.rotate(-Math.PI / 2); g.textBaseline = "middle"; g.fillText(spec.yLabel, 0, 0); g.restore(); }
@@ -175,6 +175,11 @@
           g.imageSmoothingEnabled = false;
           const X0 = px(L.x0, r), X1 = px(L.x1, r), Y1 = py(L.y1, r), Y0 = py(L.y0, r);
           g.drawImage(imageCanvas(L), X0, Y1, X1 - X0, Y0 - Y1);
+        } else if (L.type === "picture") {           // a photograph or frame; blurred unless revealed (SAFE-01)
+          const X0 = px(L.x0, r), X1 = px(L.x1, r), Y1 = py(L.y1, r), Y0 = py(L.y0, r);
+          g.save(); g.imageSmoothingEnabled = (X1 - X0) < L.src.width * 2;
+          if (L.blur) g.filter = "blur(" + Math.max(8, Math.round((X1 - X0) / 60)) + "px)";
+          g.drawImage(L.src, X0, Y1, X1 - X0, Y0 - Y1); g.restore();
         } else if (L.type === "cells") {
           const a = L.alpha === undefined ? 0.85 : L.alpha;
           for (let k = 0; k < L.x.length; k++) {
@@ -260,6 +265,10 @@
     });
     function endDrag(e) {
       const d = state.drag; state.pointers.delete(e.pointerId);
+      if (d && !d.box && !d.moved && !d.pinch && spec.onPick && e.type === "pointerup") {
+        const b = canvas.getBoundingClientRect(), r = plotRect(), X = e.clientX - b.left, Y = e.clientY - b.top;
+        if (X >= r.l && X <= r.l + r.w && Y >= r.t && Y <= r.t + r.h) spec.onPick(unx(X, r), uny(Y, r));
+      }
       if (d && d.box) {
         sel.hidden = true;
         const b = canvas.getBoundingClientRect(), X = e.clientX - b.left, Y = e.clientY - b.top, r = plotRect();
@@ -292,10 +301,10 @@
       }
       const locale = spec.locale || "en-GB", nf = (n) => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n);
       let text;
-      if (best) text = (best.p.tip || ((best.L.label ? best.L.label + ": " : "") + (best.p.label || ""))) + "\n" + nf(best.p.x) + ", " + nf(best.p.y);
+      if (best) text = (best.p.tip || ((best.L.label ? best.L.label + ": " : "") + (best.p.label || ""))) + "\n" + nf(best.p.x) + ", " + nf(spec.yNegate ? (0 - best.p.y || 0) : best.p.y);
       else {
         const x = unx(X, r), yv = uny(Y, r), y = state.logY ? Math.pow(10, yv) : yv;
-        text = (spec.xShort || "x") + " " + nf(x) + "  ·  " + (spec.yShort || "y") + " " + nf(y);
+        text = (spec.xShort || "x") + " " + nf(x) + "  ·  " + (spec.yShort || "y") + " " + nf(spec.yNegate ? (0 - y || 0) : y);
         for (const L of spec.layers) {
           if (L.type === "cells" && !state.hidden.has(L.group || L.label) && L.valueLabel) {
             for (let k = 0; k < L.x.length; k++) {
@@ -381,11 +390,16 @@
       const out = [`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${r.W}" height="${r.H}" viewBox="0 0 ${r.W} ${r.H}" font-family="Segoe UI, Noto Sans, sans-serif" font-size="12">`,
         `<rect width="${r.W}" height="${r.H}" fill="${surface}"/>`, `<defs><clipPath id="plot"><rect x="${r.l}" y="${r.t}" width="${r.w}" height="${r.h}"/></clipPath></defs>`];
       (spec.xTicks ? spec.xTicks.map((k) => k.x).filter((x) => x >= v.x0 && x <= v.x1) : ticks(v.x0, v.x1, Math.max(3, r.w / 90), false)).forEach((x) => { const X = px(x, r).toFixed(1), c = spec.xTicks && spec.xTicks.find((k) => k.x === x); out.push(`<line x1="${X}" y1="${r.t}" x2="${X}" y2="${r.t + r.h}" stroke="${line}"/><text x="${X}" y="${r.t + r.h + 18}" text-anchor="middle" fill="${muted}">${xmlEsc(c ? c.label : fmtTick(x, v.x1 - v.x0, locale, false))}</text>`); });
-      ticks(v.y0, v.y1, Math.max(3, r.h / 60), state.logY).forEach((y) => { const Y = (r.t + r.h - (y - v.y0) / (v.y1 - v.y0) * r.h).toFixed(1); out.push(`<line x1="${r.l}" y1="${Y}" x2="${r.l + r.w}" y2="${Y}" stroke="${line}"/><text x="${r.l - 8}" y="${Y}" text-anchor="end" dominant-baseline="middle" fill="${muted}">${xmlEsc(fmtTick(y, v.y1 - v.y0, locale, state.logY))}</text>`); });
+      ticks(v.y0, v.y1, Math.max(3, r.h / 60), state.logY).forEach((y) => { const Y = (r.t + r.h - (y - v.y0) / (v.y1 - v.y0) * r.h).toFixed(1); out.push(`<line x1="${r.l}" y1="${Y}" x2="${r.l + r.w}" y2="${Y}" stroke="${line}"/><text x="${r.l - 8}" y="${Y}" text-anchor="end" dominant-baseline="middle" fill="${muted}">${xmlEsc(fmtTick(spec.yNegate ? (0 - y || 0) : y, v.y1 - v.y0, locale, state.logY))}</text>`); });
       out.push('<g clip-path="url(#plot)">');
       for (const L of spec.layers) {
         if (state.hidden.has(L.group || L.label)) continue;
-        if (L.type === "image") {
+        if (L.type === "picture") {
+          if (L.blur) continue;                       // a hidden picture is never written into an export
+          const X0 = px(L.x0, r), X1 = px(L.x1, r), Y1 = py(L.y1, r), Y0 = py(L.y0, r);
+          const c = document.createElement("canvas"); c.width = L.src.width; c.height = L.src.height; c.getContext("2d").drawImage(L.src, 0, 0);
+          out.push(`<image x="${X0.toFixed(1)}" y="${Y1.toFixed(1)}" width="${(X1 - X0).toFixed(1)}" height="${(Y0 - Y1).toFixed(1)}" preserveAspectRatio="none" href="${c.toDataURL("image/png")}"/>`);
+        } else if (L.type === "image") {
           const X0 = px(L.x0, r), X1 = px(L.x1, r), Y1 = py(L.y1, r), Y0 = py(L.y0, r);
           out.push(`<image x="${X0.toFixed(1)}" y="${Y1.toFixed(1)}" width="${(X1 - X0).toFixed(1)}" height="${(Y0 - Y1).toFixed(1)}" preserveAspectRatio="none" style="image-rendering:pixelated" href="${imageCanvas(L).toDataURL("image/png")}"/>`);
         } else if (L.type === "cells") {

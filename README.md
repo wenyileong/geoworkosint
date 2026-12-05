@@ -16,8 +16,9 @@ The full design is in [`docs/build-plan.md`](docs/build-plan.md). Development an
 | 2 | Acquisition and metadata extraction | Complete (0.4.0) |
 | 3 | Simulator, geometry core (M1) and the local interface | Complete (0.5.0) |
 | 4 | Inference engine, M0 metadata module and reference geodata | Complete (0.6.0) |
-| 5 | Media workbench, solar and terrain; online reference data and offline basemap | Next |
-| 6 to 10 | acoustic, Doppler, reporting, hardening, external validation | Planned |
+| 5 | Media workbench, solar and terrain; online reference data and offline basemap | Complete (0.7.0) |
+| 6 | Acoustic module | Next |
+| 7 to 10 | Doppler, reporting, hardening, external validation | Planned |
 
 ## Repository layout
 
@@ -34,7 +35,7 @@ tests/                       test suite (each test declares the requirement test
 Python 3.11 or later.
 
 ```
-python -m pip install -e ".[test,geo,geodata]"
+python -m pip install -e ".[test,geo,geodata,solar]"
 python -m pytest
 python -m geoworkosint.compliance .
 ```
@@ -142,6 +143,20 @@ run = record_model_run(case, post, parents=[source], diagnostics=run_all(post))
 
 `trace_model_run` follows a stored run back to each layer's original file, licence and source. Evidence: [`docs/validation/infer_calibration.json`](docs/validation/infer_calibration.json); method cards for [M0](compliance/method_cards/m0-metadata.md), the [inference engine](compliance/method_cards/inference-engine.md) and [reference geodata](compliance/method_cards/reference-geodata.md).
 
+## Images, Sun and terrain (Phase 5)
+
+`geoworkosint.media.frames` lists and extracts frames with ffprobe and ffmpeg (separate programs, on a working copy) and stores a frame as a derivative; previews are blurred unless revealed, and revealing in a case is logged. `geoworkosint.media.measure` turns picked pixels into observations with their uncertainty: bearings from the camera axis (M1), skyline angles (M3), shadow directions and length ratios (M2). `SolarModule` (M2, Skyfield with the ephemeris shipped locally) and `TerrainModule` (M3, horizons from an elevation model with curvature and refraction) turn those into likelihoods that fuse with M1.
+
+```python
+from geoworkosint.media.frames import record_frame
+from geoworkosint.media.measure import Lens, record_measurement_file
+
+frame = record_frame(case, media_sha, frame=0)["frame_sha256"]
+record_measurement_file(case, frame, json.load(open("measurements.json")))   # from the Measuring page
+```
+
+`geoworkosint.sim.e2e.build_case(case)` runs the whole chain on invented images (the Phase 5 exit gate): a level photograph with landmarks and a skyline and an overhead shadow photograph are drawn from a hidden truth, measured from their pixels, located by M1, M2 and M3 together, and summarised (`geoworkosint.report`). Reference data can be fetched online only from hosts a `FetchPolicy` names (`geoworkosint.geodata.fetch`), each request kept as WARC; basemaps are local MBTiles or PMTiles files only. Evidence: [`docs/validation/phase5_calibration.json`](docs/validation/phase5_calibration.json); method cards for [M2](compliance/method_cards/m2-solar.md), [M3](compliance/method_cards/m3-terrain.md) and [measuring on images](compliance/method_cards/media-measurement.md).
+
 ## The interface
 
 ```
@@ -157,11 +172,12 @@ The interface opens in your browser and runs entirely on your computer: the serv
 | Scenario workbench | Generate or open a scenario (bearings, optionally a GPS tag that may be forged, optionally an invented map prior), see the posterior on the adaptive grid with its 50 and 95 per cent outlines, the warnings and diagnostics, reveal the truth, download the scenario file |
 | Calibration | Run many combined scenarios in the background (with progress and cancel) and compare stated with observed coverage |
 | Geodesy | Distance and azimuths between two points; the point reached along an azimuth |
-| Reference data | Read a map file in the isolated worker and see what an import would record, and where the layer lies |
+| Reference data | Read a map file in the isolated worker and see what an import would record, and where the layer lies; open an offline basemap (MBTiles or PMTiles) to draw layers and results over |
+| Measuring | Open a photograph or video, step through frames, and measure bearings, skyline points, shadow directions and length ratios by clicking on a picture that stays blurred until you choose to see it; download the measurement file |
 | Case check | Verify a case folder and list its objects, read-only |
 | Methods | The method cards |
 
-Every chart is drawn by one runtime (`ui/web/plot.js`), so every chart behaves alike: wheel or pinch zoom on both axes or one, drag to pan, shift-drag to zoom to a box, double-click or Reset, typed axis ranges, a logarithmic scale where every value is positive, legend entries that hide or show a layer, a resizable frame and full screen, keyboard control, and download as PNG, SVG or CSV. Maps keep equal scales on both axes.
+Maps over a basemap are drawn by MapLibre GL JS, vendored unmodified with a hash manifest (`ui/web/vendor`, BSD-3-Clause) and loaded only when a map is shown; the generated style points only at this computer and draws no labels, so nothing is fetched from the internet. Every chart is drawn by one runtime (`ui/web/plot.js`), so every chart behaves alike: wheel or pinch zoom on both axes or one, drag to pan, shift-drag to zoom to a box, double-click or Reset, typed axis ranges, a logarithmic scale where every value is positive, legend entries that hide or show a layer, a resizable frame and full screen, keyboard control, and download as PNG, SVG or CSV. Maps keep equal scales on both axes.
 
 ## Design rules in brief
 

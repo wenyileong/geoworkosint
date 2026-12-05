@@ -141,7 +141,7 @@
   }
   function route() {
     const page = (location.hash.replace(/^#\//, "") || "overview").split("?")[0];
-    S.page = ["overview", "simulator", "calibration", "geodesy", "reference", "cases", "methods"].includes(page) ? page : "overview";
+    S.page = ["overview", "simulator", "calibration", "geodesy", "reference", "media", "cases", "methods"].includes(page) ? page : "overview";
     document.querySelectorAll(".sidenav a").forEach((a) => a.classList.toggle("active", a.dataset.page === S.page));
     render();
   }
@@ -150,7 +150,7 @@
     const main = document.getElementById("main");
     main.replaceChildren();
     ({ overview: renderOverview, simulator: renderSimulator, calibration: renderCalibration, geodesy: renderGeodesy,
-      reference: renderReference, cases: renderCases, methods: renderMethods })[S.page](main);
+      reference: renderReference, media: renderMedia, cases: renderCases, methods: renderMethods })[S.page](main);
   }
 
   // ------------------------------------------------------------------ overview
@@ -564,6 +564,127 @@
     chart(mapNode, { name: "reference_layer_preview", title: t("ref.map"), equal: true, height: 420, xLabel: t("axis.east"), yLabel: t("axis.north"),
       xShort: t("axis.east_short"), yShort: t("axis.north_short"), layers, csv: { columns: ["x", "y", "label"], rows: r.points } });
     if (S.basemap && r.geojson) out.append(el("div", { class: "spacer" }), basemapCard("bm.map", r.geojson));
+  }
+
+  // ------------------------------------------------------------------ media: measuring on a frame (read-only)
+  // Picks become observations on the server (media.measure.run_item), so the page and the Python interface
+  // cannot disagree. Pictures are blurred until revealed (SAFE-01); nothing here is written to a case.
+  const MEDIA_TOOLS = { column_bearing: 1, skyline_point: 1, segment_azimuth: 2, length_ratio: 4 };
+  function renderMedia(main) {
+    main.append(...header("media"));
+    const M = S.media || (S.media = { lens: { fov_deg: "70", fov_sigma_deg: "0", focal_px: "" }, pitch_deg: "0", pitch_sigma_deg: "0.1",
+      up_deg: "0", up_sigma_deg: "0.5", sigma_px: "1.5", tool: "column_bearing", label: "P1", items: [], obs: [], pending: [], frame: 0, reveal: false });
+    const path = el("input", { type: "text", class: "input wide", value: M.path || "", placeholder: t("media.path_placeholder"), "aria-label": t("media.path") });
+    const open = el("button", { class: "btn", type: "button", i18n: "media.open" });
+    const out = el("div", {});
+    open.addEventListener("click", async () => {
+      M.path = path.value; open.disabled = true;
+      try { M.info = await api("POST", "media/open", { path: path.value }); M.frame = 0; M.items = []; M.obs = []; M.pending = []; M.reveal = false; drawMedia(out); }
+      catch (e) { fail(e); } finally { open.disabled = false; }
+    });
+    main.append(el("div", { class: "card" }, [guide("media"), el("div", { class: "controls" }, [field("media.path", path, "media.formats"), open]),
+      el("p", { class: "muted small", i18n: "media.readonly" })]), el("div", { class: "spacer" }), out);
+    if (M.info) drawMedia(out);
+  }
+  function drawMedia(out) {
+    clearCharts();
+    const M = S.media, info = M.info;
+    const inp = (key, value, set, attrs) => { const x = el("input", Object.assign({ type: "text", class: "input", value, "aria-label": t(key) }, attrs || {}));
+      x.addEventListener("change", () => set(x.value)); return field(key, x); };
+    const frameNo = el("input", { type: "number", class: "input", min: "0", max: String(info.frames - 1), value: String(M.frame), "aria-label": t("media.frame") });
+    const goFrame = (n) => { M.frame = Math.max(0, Math.min(info.frames - 1, n)); M.pending = []; drawMedia(out); };
+    frameNo.addEventListener("change", () => goFrame(Number(frameNo.value) || 0));
+    const nextKey = (dir) => { const ks = info.keys || []; const k = dir > 0 ? ks.find((i) => i > M.frame) : [...ks].reverse().find((i) => i < M.frame); if (k !== undefined) goFrame(k); };
+    const frameRow = info.frames > 1 ? el("div", { class: "btn-row" }, [field("media.frame", frameNo),
+      el("button", { class: "btn btn-ghost", type: "button", i18n: "media.prev", onclick: () => goFrame(M.frame - 1) }),
+      el("button", { class: "btn btn-ghost", type: "button", i18n: "media.next", onclick: () => goFrame(M.frame + 1) }),
+      el("button", { class: "btn btn-ghost", type: "button", i18n: "media.next_key", onclick: () => nextKey(1) }),
+      el("span", { class: "small muted", text: t("media.time", { t: info.times[M.frame] === undefined ? "?" : info.times[M.frame] }) })]) : null;
+    const toolSel = select(Object.keys(MEDIA_TOOLS).concat(["stated_time"]).map((k) => [k, "media.tool_" + k]), M.tool);
+    toolSel.addEventListener("change", () => { M.tool = toolSel.value; M.pending = []; drawMedia(out); });
+    const settings = el("div", { class: "pair" }, [field("media.tool", toolSel, "media.tool_note_" + M.tool),
+      inp("media.label", M.label, (v) => { M.label = v; }), inp("media.sigma_px", M.sigma_px, (v) => { M.sigma_px = v; })]);
+    const lensRow = el("div", { class: "pair" }, [inp("media.fov", M.lens.fov_deg, (v) => { M.lens.fov_deg = v; }), inp("media.fov_sigma", M.lens.fov_sigma_deg, (v) => { M.lens.fov_sigma_deg = v; }),
+      inp("media.focal_px", M.lens.focal_px, (v) => { M.lens.focal_px = v; }, { placeholder: t("media.focal_px_note") }),
+      inp("media.pitch", M.pitch_deg, (v) => { M.pitch_deg = v; }), inp("media.pitch_sigma", M.pitch_sigma_deg, (v) => { M.pitch_sigma_deg = v; }),
+      inp("media.up", M.up_deg, (v) => { M.up_deg = v; }), inp("media.up_sigma", M.up_sigma_deg, (v) => { M.up_sigma_deg = v; })]);
+    const timeRow = M.tool === "stated_time" ? (() => {
+      const when = el("input", { type: "text", class: "input", placeholder: "2026-06-01T09:30:00Z", "aria-label": t("media.when") });
+      const sd = el("input", { type: "text", class: "input", value: "60", "aria-label": t("media.when_sigma") });
+      const add = el("button", { class: "btn", type: "button", i18n: "media.add_time" });
+      add.addEventListener("click", () => {
+        const ms = Date.parse(when.value);
+        if (!Number.isFinite(ms) || !/(Z|[+-]\d\d:?\d\d)$/.test(when.value.trim())) { toast(t("media.when_invalid")); return; }
+        measureItem({ tool: "stated_time", unix_s: String(ms / 1000), sigma_s: sd.value, source: "stated" });
+      });
+      return el("div", { class: "pair" }, [field("media.when", when, "media.when_note"), field("media.when_sigma", sd), add]);
+    })() : null;
+    const lensBody = () => ({ width: info.width, height: info.height, fov_deg: M.lens.fov_deg, fov_sigma_deg: M.lens.fov_sigma_deg, focal_px: M.lens.focal_px });
+    async function measureItem(item) {
+      try {
+        const needsLens = item.tool === "column_bearing" || item.tool === "skyline_point";
+        const r = await api("POST", "media/measure", { lens: needsLens ? lensBody() : null, item });
+        M.items.push(item); M.obs.push(r.observation); M.pending = [];
+        const m = /^(.*?)(\d+)$/.exec(M.label || ""); if (m && item.tool === "column_bearing") M.label = m[1] + (Number(m[2]) + 1);
+        drawMedia(out);
+      } catch (e) { M.pending = []; fail(e); drawMedia(out); }
+    }
+    const r2 = (v) => String(Math.round(v * 100) / 100);
+    function onPick(x, y) {
+      const X = x, Y = -y;                                     // picture rows grow downwards
+      if (X < 0 || X > info.width || Y < 0 || Y > info.height || M.tool === "stated_time") return;
+      M.pending.push([r2(X), r2(Y)]);
+      if (M.pending.length < MEDIA_TOOLS[M.tool]) { drawMedia(out); return; }
+      const P = M.pending, base = { tool: M.tool, sigma_px: M.sigma_px };
+      const item = M.tool === "column_bearing" ? Object.assign(base, { x: P[0][0], y: P[0][1], point_id: M.label })
+        : M.tool === "skyline_point" ? Object.assign(base, { x: P[0][0], y: P[0][1], pitch_deg: M.pitch_deg, pitch_sigma_deg: M.pitch_sigma_deg, profile_id: M.label || "skyline" })
+        : M.tool === "segment_azimuth" ? Object.assign(base, { p0: P[0], p1: P[1], image_up_azimuth_deg: M.up_deg, image_up_sigma_deg: M.up_sigma_deg, object_id: M.label })
+        : Object.assign(base, { numerator: P[0].concat(P[1]), denominator: P[2].concat(P[3]), object_id: M.label });
+      measureItem(item);
+    }
+    const reveal = el("button", { class: "btn btn-ghost", type: "button", i18n: M.reveal ? "media.hide" : "media.reveal",
+      onclick: () => { if (!M.reveal && !window.confirm(t("media.reveal_confirm"))) return; M.reveal = !M.reveal; drawMedia(out); } });
+    const pic = el("div", {});
+    const status = el("p", { class: "small muted", text: M.tool === "stated_time" ? "" : t("media.picks", { n: M.pending.length, of: MEDIA_TOOLS[M.tool] }) });
+    const rows = M.items.map((it, i) => ({ i, tool: t("media.tool_" + it.tool), label: it.point_id || it.object_id || it.profile_id || "",
+      kind: M.obs[i].kind, value: Object.entries(M.obs[i].value).filter(([k]) => !/_id$/.test(k)).map(([k, v]) => k + " " + v).join(", "),
+      sigma: (M.obs[i].uncertainty || {}).sigma || "" }));
+    const dl = el("button", { class: "btn", type: "button", i18n: "media.download", disabled: M.items.length ? null : "" });
+    dl.addEventListener("click", async () => {
+      try {
+        const lens = M.items.some((it) => it.tool === "column_bearing" || it.tool === "skyline_point") ? lensBody() : null;
+        const doc = await api("POST", "media/file", { id: info.id, frame: M.frame, lens, items: M.items });
+        download("measurements_" + info.sha256.slice(0, 12) + "_f" + M.frame + ".json", JSON.stringify(doc, null, 1), "application/json");
+      } catch (e) { fail(e); }
+    });
+    const clear = el("button", { class: "btn btn-ghost", type: "button", i18n: "media.clear", onclick: () => { M.items = []; M.obs = []; M.pending = []; drawMedia(out); } });
+    out.replaceChildren(
+      el("div", { class: "card" }, [el("h2", { text: info.name }),
+        el("p", { class: "small muted break", text: t("media.info", { w: info.width, h: info.height, n: info.frames, sha: info.sha256.slice(0, 16) }) }),
+        frameRow, settings, lensRow, timeRow]),
+      el("div", { class: "spacer" }),
+      el("div", { class: "card" }, [el("div", { class: "btn-row" }, [reveal, el("span", { class: "small muted", i18n: M.reveal ? "media.revealed_note" : "media.blurred_note" })]), status, pic]),
+      el("div", { class: "spacer" }),
+      el("div", { class: "card" }, [el("h2", { i18n: "media.measurements" }),
+        rows.length ? table([{ key: "media.tool", id: "tool" }, { key: "media.label", id: "label" }, { key: "media.kind", id: "kind" },
+          { key: "media.value", id: "value" }, { key: "media.sigma", id: "sigma", num: true }], rows) : el("p", { class: "small muted", i18n: "media.none" }),
+        el("div", { class: "btn-row" }, [dl, clear]), el("p", { class: "small muted", i18n: "media.record_note" })]));
+    const img = new Image();
+    img.onload = () => {
+      const picks = [];
+      M.items.forEach((it, i) => {
+        const pts = it.x !== undefined ? [[it.x, it.y]] : it.p0 ? [it.p0, it.p1] : it.numerator ? [it.numerator.slice(0, 2), it.numerator.slice(2), it.denominator.slice(0, 2), it.denominator.slice(2)] : [];
+        pts.forEach((q) => picks.push({ x: Number(q[0]), y: -Number(q[1]), label: rows[i].label, tip: rows[i].tool + "\n" + rows[i].value }));
+      });
+      const layers = [{ type: "picture", label: t("media.picture"), src: img, x0: 0, x1: info.width, y0: -info.height, y1: 0, blur: !M.reveal },
+        { type: "points", label: t("media.picked"), shape: "cross", size: 8, color: MAPC, labels: true, data: picks }];
+      if (M.pending.length) layers.push({ type: "points", label: t("media.pending"), shape: "ring", size: 8, color: TOOL, data: M.pending.map((q) => ({ x: Number(q[0]), y: -Number(q[1]), label: "" })) });
+      chart(pic, { name: "frame_" + info.sha256.slice(0, 12) + "_" + M.frame, title: info.name, equal: true, height: 560, yNegate: true,
+        xLabel: t("media.axis_x"), yLabel: t("media.axis_y"), xShort: "x", yShort: "y", layers, onPick, allowLog: false,
+        csv: { columns: ["x", "y", "label"], rows: picks.map((q) => ({ x: q.x, y: -q.y, label: q.label })) } });
+    };
+    img.onerror = () => pic.replaceChildren(el("p", { class: "err-text", i18n: "media.frame_failed" }));
+    img.src = "api/media/" + encodeURIComponent(info.id) + "/frames/" + M.frame;
   }
 
   // ------------------------------------------------------------------ cases (read-only)

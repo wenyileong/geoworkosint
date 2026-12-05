@@ -36,7 +36,7 @@ EXPORT-01,export,8,Planned,Export bundles containing evidence ledger extract key
 EXPORT-04,export,8,Planned,Supporting statement profile for Evidence Act 1950 s 90A certificates
 EXPORT-05,export,8,Planned,Disclosure schedule including rejected items and abandoned hypotheses
 DP-01,platform,9,Planned,Lawful-basis record DPIA template retention timers and redaction as derivatives
-SAFE-01,media,5,Planned,Graphic-content blurring by default with viewing logged
+SAFE-01,media,5,Implemented,Graphic-content blurring by default with viewing logged
 INV-01,custody,1,Implemented,Read-only inventory of every object with provenance status integrity and use history exportable as CSV
 INV-02,custody,1,Implemented,Locate outside files by content and list vault objects that no event accounts for
 CUSTODY-01,custody,1,Implemented,Handoff of a case to another folder with transfer.out and transfer.in events and a read-only source
@@ -68,6 +68,16 @@ MOD-03,analysis,4,Implemented,M0 metadata module: genuine or forged mixture like
 GEODATA-01,geodata,4,Implemented,Offline import of vector and raster reference layers through an isolated worker with required source licence date and accuracy
 GEODATA-02,geodata,4,Implemented,Mask distance and raster priors from reference layers with leak or floor rather than exclusion
 GEODATA-03,geodata,4,Implemented,Point features of reference layers as landmark observations at the stated accuracy
-GEODATA-04,geodata,5,Planned,Ledgered online acquisition of reference geodata
-GEODATA-05,geodata,5,Planned,Map view with an offline basemap (MapLibre with PMTiles or MBTiles)
+GEODATA-04,geodata,5,Implemented,Ledgered online acquisition of reference geodata
+GEODATA-05,geodata,5,Implemented,Map view with an offline basemap (MapLibre with PMTiles or MBTiles)
 UI-05,interface,4,Implemented,Scenario workbench on the inference engine with priors diagnostics and a read-only reference layer preview
+MEDIA-01,media,5,Implemented,Frame index from ffprobe and frame-accurate extraction by ffmpeg in isolated workers with frames stored as derivatives
+MEDIA-02,media,5,Implemented,Pinhole measuring tools (bearing skyline point segment azimuth length ratio) with uncertainty propagated to observations
+MEDIA-03,media,5,Implemented,Measurement sets stored as derivatives of frames with downloaded files recomputed from their items when recorded
+MEDIA-04,interface,5,Implemented,Read-only measuring page with blurred pictures click-to-measure and measurement file download
+MEDIA-06,media,5,Implemented,Previews blurred by default and never stored as evidence
+MOD-04,analysis,5,Implemented,M2 solar module: shadow azimuth and length against the Sun's position with the capture time integrated out and simulate()
+MOD-05,analysis,5,Implemented,M3 terrain module: skyline elevation angles against horizon profiles of an elevation model with a common offset and the heading integrated out and simulate()
+GEODATA-06,geodata,5,Implemented,Elevation models resampled onto a local grid by the isolated worker and horizon profiles with curvature and refraction
+SIM-03,simulation,5,Implemented,Synthetic landscapes solar scenarios basemaps and an end-to-end case drawn from a hidden truth
+INFER-07,inference,5,Implemented,Summary of a model run written from the ledger and stored as a derivative

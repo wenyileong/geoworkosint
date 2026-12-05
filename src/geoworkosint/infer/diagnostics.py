@@ -5,7 +5,10 @@
   on it.
 * **Conflict.** Each constraint alone (with the prior) is compared with all the others together. Two
   sources that each point somewhere confidently but share almost no probability are in conflict; the run
-  is flagged, never silently resolved.
+  is flagged, never silently resolved. A low overlap alone is not enough: a vague source and a precise
+  one overlap little even when they agree (the precise one is simply inside the vague one). So a conflict
+  also needs each side to put less than 5 per cent of its probability inside the other's 99 per cent
+  region (added in Phase 5, after a broad solar constraint was flagged against a sharp fix it contained).
 * **Gross bearings.** Within M1, a bearing whose residual at the most likely cell exceeds four standard
   deviations is flagged as a suspected gross error.
 * **Sensitivity.** Every stated uncertainty is halved and doubled; the change in region area and the
@@ -32,6 +35,7 @@ from .fusion import Constraint, Posterior, fuse
 from .regions import credible_region, map_point
 
 CONFLICT_OVERLAP = 0.01
+CONFLICT_CONTAINED = 0.05
 GROSS_SIGMA = 4.0
 
 
@@ -68,8 +72,11 @@ def conflicts(post: Posterior, threshold: float = CONFLICT_OVERLAP) -> list[dict
     for k, c in enumerate(post.constraints):
         alone, rest = post.only(k), post.without(k)
         bc = overlap(alone, rest)
+        in_rest = float(alone.probabilities[credible_region(rest, 0.99)].sum())
+        rest_in = float(rest.probabilities[credible_region(alone, 0.99)].sum())
         out.append({"constraint": c.label or c.module.name, "overlap_with_rest": decimal_str(bc, 4),
-                    "conflict": bc < threshold})
+                    "mass_inside_rest99": decimal_str(in_rest, 4), "rest_mass_inside99": decimal_str(rest_in, 4),
+                    "conflict": bc < threshold and max(in_rest, rest_in) < CONFLICT_CONTAINED})
     return out
 
 

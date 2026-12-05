@@ -1,5 +1,5 @@
 {
- "application_version": "0.6.0",
+ "application_version": "0.7.0",
  "engine_version": "1.0.0",
  "libraries": {
   "geographiclib": "2.1",
@@ -34,7 +34,7 @@
    "ks_distance": 0.0638,
    "ks_critical_1pct": 0.0941,
    "median_error_m": 21.82,
-   "seconds": 40.9
+   "seconds": 37.1
   },
   "m1_plus_m0_tamper_0.5": {
    "params": {
@@ -64,7 +64,7 @@
    "ks_distance": 0.0578,
    "ks_critical_1pct": 0.0941,
    "median_error_m": 23.43,
-   "seconds": 40.7
+   "seconds": 37.5
   },
   "m1_outliers_plus_m0": {
    "params": {
@@ -95,7 +95,7 @@
    "ks_distance": 0.0494,
    "ks_critical_1pct": 0.0941,
    "median_error_m": 22.15,
-   "seconds": 41.4
+   "seconds": 37.4
   },
   "two_bearings_plus_m0": {
    "params": {
@@ -126,7 +126,7 @@
    "ks_distance": 0.0756,
    "ks_critical_1pct": 0.0941,
    "median_error_m": 37.63,
-   "seconds": 18.3
+   "seconds": 15.9
   },
   "m1_only_adaptive": {
    "params": {
@@ -156,7 +156,7 @@
    "ks_distance": 0.0323,
    "ks_critical_1pct": 0.0941,
    "median_error_m": 26.2,
-   "seconds": 34.3
+   "seconds": 30.8
   },
   "image_axes_plus_m0": {
    "params": {
@@ -188,7 +188,7 @@
    "ks_distance": 0.0421,
    "ks_critical_1pct": 0.163,
    "median_error_m": 37.28,
-   "seconds": 105.4
+   "seconds": 8.8
   }
  },
  "forgery_detection": {

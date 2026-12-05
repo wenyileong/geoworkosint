@@ -22,8 +22,8 @@ from geoworkosint.ui import api, i18n, server
 
 WEB = i18n.web_dir()
 NAMESPACES = ("app|top|mode|theme|a11y|nav|title|intro|guide|common|overview|col|launcher|sim|unit|map|axis|chart|cal|geo|"
-              "cases|outcome|methods|level|issue|error|frame|issues|diag|flag|ref|bm")
-PAGES = ("overview", "simulator", "calibration", "geodesy", "reference", "cases", "methods")
+              "cases|outcome|methods|level|issue|error|frame|issues|diag|flag|ref|bm|media")
+PAGES = ("overview", "simulator", "calibration", "geodesy", "reference", "media", "cases", "methods")
 
 
 @pytest.fixture(scope="module")
@@ -116,12 +116,21 @@ def test_every_documented_route_answers(srv, tmp_path):
         "/api/calibration": {"params": {}, "runs": 10},
         "/api/cases/inspect": {"path": str(tmp_path)},
         "/api/geodata/preview": {"path": str(tmp_path / "missing.geojson"), "meta": {}},
+        "/api/media/open": {"path": str(tmp_path / "missing.png")},
+        "/api/media/measure": {"lens": None, "item": {"tool": "stated_time", "unix_s": "1780000000", "sigma_s": "60"}},
+        "/api/media/file": {"id": "nope", "frame": 0, "items": []},
     }
     job = _json(srv, "POST", "/api/calibration", bodies["/api/calibration"])[1]["job_id"]
     from geoworkosint.sim.basemap import synthetic_mbtiles
     bodies["/api/basemaps/open"] = {"path": str(synthetic_mbtiles(tmp_path / "relief.mbtiles", zooms=range(11, 12)))}
     for method, route, _ in server.ROUTES:
         if route == "/api/quit":
+            continue
+        if route == "/api/media/{id}/frames/{n}":           # checked with a real image in test_phase5_media_ui
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+            conn.request("GET", "/api/media/nope/frames/0", headers={"Host": f"127.0.0.1:{srv.server_address[1]}"})
+            r = conn.getresponse(); r.read(); conn.close()
+            assert r.status == 404
             continue
         if "/api/basemaps/{id}" in route:          # binary routes: checked in full in test_phase5_basemap
             bid = _json(srv, "POST", "/api/basemaps/open", bodies["/api/basemaps/open"])[1]["id"]
@@ -143,8 +152,11 @@ def test_every_documented_route_answers(srv, tmp_path):
         if route == "/api/cases/inspect":
             assert status == 400 and body["error"] == "not_a_case"
             continue
-        if route == "/api/geodata/preview":
+        if route in ("/api/geodata/preview", "/api/media/open"):
             assert status == 400 and body["error"] == "path_not_file"
+            continue
+        if route == "/api/media/file":
+            assert status == 404 and body["error"] == "media_unknown"
             continue
         if route == "/api/method_cards/{name}" and not api.method_cards():
             assert status == 404
@@ -231,7 +243,7 @@ def _used_keys() -> set[str]:
     keys |= set(re.findall(r'data-i18n(?:-title|-aria)?="([a-z_0-9.]+)"', (WEB / "index.html").read_text(encoding="utf-8")))
     keys = {k for k in keys if not k.endswith(".") and not k.endswith("_")}
     keys |= {f"{p}.{page}" for p in ("title", "intro") for page in PAGES}
-    keys |= {f"guide.{g}" for g in ("map", "map_relative", "coverage", "errors", "diagnostics", "basemap")}
+    keys |= {f"guide.{g}" for g in ("map", "map_relative", "coverage", "errors", "diagnostics", "basemap", "media")}
     keys |= {f"flag.{f}" for f in ("conflict", "gross_bearing", "suspected_forgery")} | {"ref.kind_vector", "ref.kind_raster"}
     keys |= {f"chart.range_{k}" for k in ("x0", "x1", "y0", "y1")}
     keys |= {f"launcher.{k}" for k in ("chocolatey_shim", "scoop_shim")} | {f"frame.{k}" for k in m1_geometry.ANGLE_FRAMES}
@@ -240,6 +252,11 @@ def _used_keys() -> set[str]:
     for mod in (m1_geometry, m0_metadata):
         src = Path(mod.__file__).read_text(encoding="utf-8")
         keys |= {f"issue.{c}" for c in re.findall(r'Issue\("(?:error|warning)", "([a-z_]+)"', src)}
+    from geoworkosint.media import frames as mf, measure as mm
+    tools = ("column_bearing", "skyline_point", "segment_azimuth", "length_ratio", "stated_time")
+    keys |= {f"media.tool_{k}" for k in tools} | {f"media.tool_note_{k}" for k in tools}
+    for mod in (mf, mm):
+        keys |= {f"error.{c}" for c in re.findall(r'(?:Measure|Media)Error\("([a-z_]+)"', Path(mod.__file__).read_text(encoding="utf-8"))}
     from geoworkosint.geodata import fetch as gf, layers as gl, priors as gp, tiles as gt
     for mod in (gl, gp, gt, gf):
         keys |= {f"error.{c}" for c in re.findall(r'LayerError\("([a-z_]+)"', Path(mod.__file__).read_text(encoding="utf-8"))}

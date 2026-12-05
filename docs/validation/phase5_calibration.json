@@ -1,0 +1,436 @@
+{
+ "application_version": "0.6.0",
+ "engine_version": "1.0.0",
+ "libraries": {
+  "geographiclib": "2.1",
+  "pyproj": "3.8.0",
+  "numpy": "2.5.3",
+  "skyfield": "1.55",
+  "rasterio": "1.5.2"
+ },
+ "first_seed": 7000,
+ "cases": {
+  "m2_default": {
+   "generator": "solar",
+   "params": {},
+   "runs": 200,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 101,
+     "share": 0.505,
+     "band": [
+      0.3939,
+      0.6061
+     ]
+    },
+    "0.95": {
+     "contained": 193,
+     "share": 0.965,
+     "band": [
+      0.9038,
+      0.9962
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0636,
+   "ks_critical_1pct": 0.1153,
+   "median_error_m": 40764.77,
+   "seconds": 43.5
+  },
+  "m2_time_window_1h": {
+   "generator": "solar",
+   "params": {
+    "time_half_width_s": "1800"
+   },
+   "runs": 100,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 56,
+     "share": 0.56,
+     "band": [
+      0.35,
+      0.65
+     ]
+    },
+    "0.95": {
+     "contained": 100,
+     "share": 1.0,
+     "band": [
+      0.8846,
+      1.0
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.101,
+   "ks_critical_1pct": 0.163,
+   "median_error_m": 65873.34,
+   "seconds": 152.1
+  },
+  "m2_two_objects_outliers": {
+   "generator": "solar",
+   "params": {
+    "objects": 2,
+    "outlier_probability": "0.1"
+   },
+   "runs": 100,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 53,
+     "share": 0.53,
+     "band": [
+      0.35,
+      0.65
+     ]
+    },
+    "0.95": {
+     "contained": 94,
+     "share": 0.94,
+     "band": [
+      0.8846,
+      1.0
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0749,
+   "ks_critical_1pct": 0.163,
+   "median_error_m": 34391.35,
+   "seconds": 24.5
+  },
+  "m3_true_north": {
+   "generator": "terrain",
+   "params": {},
+   "runs": 200,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 96,
+     "share": 0.48,
+     "band": [
+      0.3939,
+      0.6061
+     ]
+    },
+    "0.95": {
+     "contained": 184,
+     "share": 0.92,
+     "band": [
+      0.9038,
+      0.9962
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0708,
+   "ks_critical_1pct": 0.1153,
+   "median_error_m": 355.65,
+   "seconds": 166.7
+  },
+  "m3_image_axes": {
+   "generator": "terrain",
+   "params": {
+    "frame": "image_axes"
+   },
+   "runs": 40,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 21,
+     "share": 0.525,
+     "band": [
+      0.2628,
+      0.7372
+     ]
+    },
+    "0.95": {
+     "contained": 39,
+     "share": 0.975,
+     "band": [
+      0.8466,
+      1.0
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.1544,
+   "ks_critical_1pct": 0.2577,
+   "median_error_m": 660.86,
+   "seconds": 506.0
+  }
+ },
+ "end_to_end": {
+  "seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20
+  ],
+  "runs": [
+   {
+    "seed": 1,
+    "truth_level": 0.1102,
+    "map_error_m": 2.44,
+    "areas_m2": {
+     "0.5": "103",
+     "0.95": "446"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 49.0
+   },
+   {
+    "seed": 2,
+    "truth_level": 0.112,
+    "map_error_m": 2.25,
+    "areas_m2": {
+     "0.5": "103",
+     "0.95": "421"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 50.1
+   },
+   {
+    "seed": 3,
+    "truth_level": 0.0642,
+    "map_error_m": 0.21,
+    "areas_m2": {
+     "0.5": "94",
+     "0.95": "403"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 55.4
+   },
+   {
+    "seed": 4,
+    "truth_level": 0.0681,
+    "map_error_m": 3.82,
+    "areas_m2": {
+     "0.5": "172",
+     "0.95": "695"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 57.5
+   },
+   {
+    "seed": 5,
+    "truth_level": 0.0468,
+    "map_error_m": 0.56,
+    "areas_m2": {
+     "0.5": "129",
+     "0.95": "532"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 47.8
+   },
+   {
+    "seed": 6,
+    "truth_level": 0.0715,
+    "map_error_m": 0.54,
+    "areas_m2": {
+     "0.5": "86",
+     "0.95": "360"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 56.7
+   },
+   {
+    "seed": 7,
+    "truth_level": 0.0806,
+    "map_error_m": 1.53,
+    "areas_m2": {
+     "0.5": "77",
+     "0.95": "309"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 83.0
+   },
+   {
+    "seed": 8,
+    "truth_level": 0.0829,
+    "map_error_m": 5.75,
+    "areas_m2": {
+     "0.5": "352",
+     "0.95": "1511"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 51.9
+   },
+   {
+    "seed": 9,
+    "truth_level": 0.0537,
+    "map_error_m": 7.16,
+    "areas_m2": {
+     "0.5": "541",
+     "0.95": "2275"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 54.3
+   },
+   {
+    "seed": 10,
+    "truth_level": 0.2232,
+    "map_error_m": 1.69,
+    "areas_m2": {
+     "0.5": "77",
+     "0.95": "318"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 47.4
+   },
+   {
+    "seed": 11,
+    "truth_level": 0.0709,
+    "map_error_m": 1.41,
+    "areas_m2": {
+     "0.5": "77",
+     "0.95": "335"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 48.7
+   },
+   {
+    "seed": 12,
+    "truth_level": 0.2433,
+    "map_error_m": 1.97,
+    "areas_m2": {
+     "0.5": "429",
+     "0.95": "1845"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 55.5
+   },
+   {
+    "seed": 13,
+    "truth_level": 0.0275,
+    "map_error_m": 0.52,
+    "areas_m2": {
+     "0.5": "215",
+     "0.95": "918"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 53.4
+   },
+   {
+    "seed": 14,
+    "truth_level": 0.0481,
+    "map_error_m": 2.57,
+    "areas_m2": {
+     "0.5": "249",
+     "0.95": "1064"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 53.3
+   },
+   {
+    "seed": 15,
+    "truth_level": 0.0612,
+    "map_error_m": 0.87,
+    "areas_m2": {
+     "0.5": "103",
+     "0.95": "421"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 62.6
+   },
+   {
+    "seed": 16,
+    "truth_level": 0.0589,
+    "map_error_m": 0.51,
+    "areas_m2": {
+     "0.5": "103",
+     "0.95": "421"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 47.8
+   },
+   {
+    "seed": 17,
+    "truth_level": 0.0585,
+    "map_error_m": 0.68,
+    "areas_m2": {
+     "0.5": "103",
+     "0.95": "438"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 55.9
+   },
+   {
+    "seed": 18,
+    "truth_level": 0.079,
+    "map_error_m": 0.73,
+    "areas_m2": {
+     "0.5": "77",
+     "0.95": "300"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 48.0
+   },
+   {
+    "seed": 19,
+    "truth_level": 0.0762,
+    "map_error_m": 0.99,
+    "areas_m2": {
+     "0.5": "77",
+     "0.95": "326"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 62.8
+   },
+   {
+    "seed": 20,
+    "truth_level": 0.2085,
+    "map_error_m": 1.97,
+    "areas_m2": {
+     "0.5": "86",
+     "0.95": "343"
+    },
+    "flags": [],
+    "verifier": "PASS",
+    "seconds": 57.9
+   }
+  ],
+  "inside_50": 20,
+  "inside_95": 20,
+  "flagged_runs": 0,
+  "verifier_pass": 20
+ }
+}

@@ -48,3 +48,4 @@ T-GEODATA-001: the same synthetic land layer in four formats and two coordinate 
 ## Change history
 
 - 2026-12-05: Created with Phase 4 (version 0.6.0).
+- 2026-12-05 (version 0.7.0): online acquisition through the WARC capture layer, limited to hosts a policy names, with Overpass responses converted to GeoJSON as a recorded derivative; offline basemaps (MBTiles, PMTiles) for display only, never as evidence; elevation models resampled for M3.

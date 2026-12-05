@@ -610,6 +610,8 @@ Effort is given as relative size (S, M, L, XL) rather than dates, because AI-ass
 - *Offline basemap (5.6).* MapLibre GL JS (its CSP build, bundled) draws a basemap from a local MBTiles or PMTiles file served by the local server; vector tiles get a neutral style generated from the file's own layer list. No tile source on the internet is supported in Phase 5.
 - *Interface and cases.* The interface still never writes to a case: measurements made in it are downloaded as observation files and recorded through the Python interface, which holds the signing key. Writing from the interface waits for key handling in the desktop application.
 
+**Phase 5 as built (version 0.7.0).** All six work packages are delivered and the exit gate is met (see the changelog for findings). Changes from the notes above: the interface gained a read-only Measuring page whose downloaded files are recorded with `media.measure.record_measurement_file`, which recomputes every observation; a short model-run summary (`geoworkosint.report`) stands in for the report until Phase 8; M1 integrates the heading exactly for normal bearings (1.1.0); and a conflict now also requires that neither side holds 5 per cent of its probability inside the other's 99 per cent region.
+
 ### Phase 6: Acoustic module (size L)
 
 | WP | Work package | Deliverable |

@@ -27,7 +27,7 @@ R-025,F4,Validation,Analytical results must state uncertainty and be reproducibl
 R-026,F4,Review,Findings must be reviewed by a second competent person before being finalised,REVIEW-01,,Planned,
 R-027,F7,Export,Exports must carry metadata in a form a tribunal can ingest,EXPORT-01;REPORT-01,,Planned,
 R-028,F8,Data protection,Processing of personal data must have a recorded lawful basis retention limits and redaction,DP-01;VAULT-07,,Planned,
-R-029,F1,Investigator wellbeing,Graphic material must be shielded by default and access to it recorded,SAFE-01,T-SAFE-001,Planned,Test to be written with the media workbench in Phase 5
+R-029,F1,Investigator wellbeing,Graphic material must be shielded by default and access to it recorded,SAFE-01;MEDIA-06;MEDIA-04,T-SAFE-001;T-UI-006,Implemented,Phase 5
 R-030,F9,Time-stamp tokens,Independent time attestation should not depend on a single authority,LEDGER-05B,,Planned,OpenTimestamps planned for Phase 9
 R-031,F5,Retention and schedules,A schedule of all material held and how each item was used must be producible on demand,INV-01;INV-02,T-INV-001;T-INV-002,Implemented,
 R-032,F1,Chain of custody,Each transfer of custody must be recorded attributed and verifiable at both ends,CUSTODY-01;CUSTODY-05;CUSTODY-06,T-CUSTODY-001;T-CUSTODY-005,Implemented,
@@ -45,5 +45,8 @@ R-043,F4,Validation,Every prior used in an analysis must be named and recorded w
 R-044,F2,Acquisition,Reference data used in analysis must be traceable to its source licence retrieval date and stated accuracy,GEODATA-01;GEODATA-03;INFER-06,T-GEODATA-001;T-GEODATA-003;T-RUN-001,Implemented,Phase 4 exit gate
 R-045,F4,Validation,Conflicting sources and suspect inputs must be flagged for review rather than silently resolved,INFER-05,T-INFER-004,Implemented,Phase 4 exit gate
 R-046,F4,Validation,Combined analyses must contain the truth within their stated uncertainty on synthetic ground truth,INFER-03;INFER-01,T-CAL-001,Implemented,Phase 4 exit gate
-R-047,F2,Acquisition,Reference data fetched online must be captured with a record of the request and its source,GEODATA-04,T-GEODATA-004,Planned,Phase 5
-R-048,F1,Analysis and interpretation,Maps shown to investigators must not fetch data from the internet unless configured and recorded,GEODATA-05;UI-05,T-GEODATA-005;T-UI-005,Planned,Phase 5; the reference preview of Phase 4 draws without a basemap
+R-047,F2,Acquisition,Reference data fetched online must be captured with a record of the request and its source,GEODATA-04,T-GEODATA-004,Implemented,Phase 5; off unless a policy names the host
+R-048,F1,Analysis and interpretation,Maps shown to investigators must not fetch data from the internet unless configured and recorded,GEODATA-05;UI-05,T-GEODATA-005;T-UI-005,Implemented,Phase 5; local MBTiles or PMTiles only with the archive hash shown
+R-049,F2,Analysis and interpretation,Measurements on images must name the frame and the media they come from and be reproducible from what was picked,MEDIA-01;MEDIA-02;MEDIA-03,T-MEDIA-001;T-MEDIA-002;T-MEDIA-003,Implemented,Phase 5
+R-050,F4,Validation,Solar and terrain analyses must contain the truth within their stated uncertainty on synthetic ground truth,MOD-04;MOD-05;GEODATA-06;SIM-03,T-SUN-001;T-MOD-006;T-CAL-002;T-TERRAIN-001;T-TERRAIN-002;T-MOD-007;T-CAL-003,Implemented,Phase 5
+R-051,F4,Validation,An analysis from images to a stated result must be traceable end to end and verifiable,MEDIA-03;INFER-06;INFER-07;SIM-03,T-EXIT-001,Implemented,Phase 5 exit gate
