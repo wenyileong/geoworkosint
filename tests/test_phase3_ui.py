@@ -22,7 +22,7 @@ from geoworkosint.ui import api, i18n, server
 
 WEB = i18n.web_dir()
 NAMESPACES = ("app|top|mode|theme|a11y|nav|title|intro|guide|common|overview|col|launcher|sim|unit|map|axis|chart|cal|geo|"
-              "cases|outcome|methods|level|issue|error|frame|issues|diag|flag|ref")
+              "cases|outcome|methods|level|issue|error|frame|issues|diag|flag|ref|bm")
 PAGES = ("overview", "simulator", "calibration", "geodesy", "reference", "cases", "methods")
 
 
@@ -118,8 +118,18 @@ def test_every_documented_route_answers(srv, tmp_path):
         "/api/geodata/preview": {"path": str(tmp_path / "missing.geojson"), "meta": {}},
     }
     job = _json(srv, "POST", "/api/calibration", bodies["/api/calibration"])[1]["job_id"]
+    from geoworkosint.sim.basemap import synthetic_mbtiles
+    bodies["/api/basemaps/open"] = {"path": str(synthetic_mbtiles(tmp_path / "relief.mbtiles", zooms=range(11, 12)))}
     for method, route, _ in server.ROUTES:
         if route == "/api/quit":
+            continue
+        if "/api/basemaps/{id}" in route:          # binary routes: checked in full in test_phase5_basemap
+            bid = _json(srv, "POST", "/api/basemaps/open", bodies["/api/basemaps/open"])[1]["id"]
+            path = route.replace("{id}", bid).replace("{z}/{x}/{y}", "11/1602/1006")
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+            conn.request("GET", path, headers={"Host": f"127.0.0.1:{srv.server_address[1]}"})
+            r = conn.getresponse(); r.read(); conn.close()
+            assert r.status == (404 if route.endswith("/archive") else 200), (route, r.status)
             continue
         path = (route.replace("{tag}", "zh-Hans").replace("{name}", "m1-geometry"))
         if "{job_id}" in path:
@@ -221,7 +231,7 @@ def _used_keys() -> set[str]:
     keys |= set(re.findall(r'data-i18n(?:-title|-aria)?="([a-z_0-9.]+)"', (WEB / "index.html").read_text(encoding="utf-8")))
     keys = {k for k in keys if not k.endswith(".") and not k.endswith("_")}
     keys |= {f"{p}.{page}" for p in ("title", "intro") for page in PAGES}
-    keys |= {f"guide.{g}" for g in ("map", "map_relative", "coverage", "errors", "diagnostics")}
+    keys |= {f"guide.{g}" for g in ("map", "map_relative", "coverage", "errors", "diagnostics", "basemap")}
     keys |= {f"flag.{f}" for f in ("conflict", "gross_bearing", "suspected_forgery")} | {"ref.kind_vector", "ref.kind_raster"}
     keys |= {f"chart.range_{k}" for k in ("x0", "x1", "y0", "y1")}
     keys |= {f"launcher.{k}" for k in ("chocolatey_shim", "scoop_shim")} | {f"frame.{k}" for k in m1_geometry.ANGLE_FRAMES}
@@ -230,8 +240,8 @@ def _used_keys() -> set[str]:
     for mod in (m1_geometry, m0_metadata):
         src = Path(mod.__file__).read_text(encoding="utf-8")
         keys |= {f"issue.{c}" for c in re.findall(r'Issue\("(?:error|warning)", "([a-z_]+)"', src)}
-    from geoworkosint.geodata import layers as gl, priors as gp
-    for mod in (gl, gp):
+    from geoworkosint.geodata import fetch as gf, layers as gl, priors as gp, tiles as gt
+    for mod in (gl, gp, gt, gf):
         keys |= {f"error.{c}" for c in re.findall(r'LayerError\("([a-z_]+)"', Path(mod.__file__).read_text(encoding="utf-8"))}
     for py in ("api.py", "server.py"):
         keys |= {f"error.{c}" for c in re.findall(r'ApiError\("([a-z_]+)"', (Path(api.__file__).parent / py).read_text(encoding="utf-8"))}
@@ -267,7 +277,7 @@ def test_interface_text_has_no_dashes_and_reading_modes_pair_up():
             assert "—" not in v and "–" not in v, (tag, k)
             if k.endswith(".plain"):
                 assert k[:-6] + ".tech" in strings, k
-    for name in ("app.js", "plot.js", "index.html"):
+    for name in ("app.js", "plot.js", "map.js", "index.html"):
         text = (WEB / name).read_text(encoding="utf-8")
         assert "—" not in text and "–" not in text, name
 

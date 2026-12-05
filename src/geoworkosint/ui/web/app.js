@@ -10,7 +10,7 @@
   const TOOL = "#0ea5e9", TRUTH = "#10b981", MAPC = "#ef4444";
   const S = { mode: "plain", strings: {}, locale: "en-GB", meta: {}, locales: [], page: "overview", about: null,
     scenario: null, reveal: false, sim: null, calib: null, job: null, caseResult: null, casePath: "", card: null };
-  const charts = [];
+  const charts = [], maps = [];
 
   // ------------------------------------------------------------------ i18n
   function has(key) { return Object.prototype.hasOwnProperty.call(S.strings, key); }
@@ -114,7 +114,16 @@
     charts.push(c);
     return c;
   }
-  function clearCharts() { while (charts.length) charts.pop().destroy(); }
+  function clearCharts() { while (charts.length) charts.pop().destroy(); while (maps.length) maps.pop().destroy(); }
+  // A map over the offline basemap opened on the reference page, if any (GEODATA-05).
+  function basemapCard(titleKey, overlay) {
+    const node = el("div", {}), b = S.basemap;
+    const card = el("div", { class: "card" }, [el("h2", { i18n: titleKey }),
+      el("p", { class: "small muted break", text: t("bm.caption", { file: b.file, sha: b.sha256.slice(0, 16), kind: b.kind.toUpperCase() }) }), node]);
+    window.GeoMap.create(node, { styleUrl: "api/basemaps/" + encodeURIComponent(b.id) + "/style.json", overlay, height: 480 })
+      .then((m) => maps.push(m)).catch((e) => node.replaceChildren(el("p", { class: "err-text", text: t("bm.failed") + " " + String(e && e.message || e) })));
+    return card;
+  }
 
   // ------------------------------------------------------------------ shell
   async function loadLocale(tag) {
@@ -286,6 +295,15 @@
     const plotNode = el("div", {});
     mapCard.append(plotNode);
     kids.push(mapCard);
+    if (f && S.basemap) {
+      const roles = { point: { _colour: TOOL, _radius: 6 }, map: { _colour: MAPC, _radius: 6 }, truth: { _colour: TRUTH, _radius: 7 } };
+      const feats = f.geojson.features.filter((x) => x.properties.role !== "truth" || truthKnown).map((x) => {
+        const r = x.properties.role, extra = r === "region" ? { _colour: "#10b981", _width: x.properties.level === "0.5" ? 2.4 : 1.2 } : roles[r];
+        const tip = r === "region" ? "" : (r === "point" ? x.properties.label : t(r === "map" ? "map.most_likely" : "map.truth")) + "\n" + x.geometry.coordinates[1] + ", " + x.geometry.coordinates[0];
+        return Object.assign({}, x, { properties: Object.assign({ _tip: tip }, x.properties, extra) });
+      });
+      kids.push(el("div", { class: "spacer" }), basemapCard("bm.scenario_map", { type: "FeatureCollection", features: feats }));
+    }
     const diagCard = f ? el("div", { class: "card" }, [el("h2", { i18n: "diag.title" }), guide("diagnostics")]) : null;
     const diagNode = el("div", {});
     if (diagCard) {
@@ -502,7 +520,30 @@
       el("div", { class: "pair" }, [field("ref.title", fields.title), field("ref.source", fields.source), field("ref.licence", fields.licence, "ref.licence_note"),
         field("ref.retrieved_on", fields.retrieved_on), field("ref.accuracy", fields.positional_accuracy_m, "ref.accuracy_note")]),
       el("div", { class: "btn-row" }, [go]), el("p", { class: "muted small", i18n: "ref.readonly" })]), el("div", { class: "spacer" }), out);
-    if (S.refResult) drawReference(out);
+    const bmPath = el("input", { type: "text", class: "input wide", value: S.basemapPath || "", placeholder: t("bm.path_placeholder"), "aria-label": t("bm.path") });
+    const bmGo = el("button", { class: "btn", type: "button", i18n: "bm.open" });
+    const bmInfo = el("div", {});
+    const showInfo = () => {
+      const b = S.basemap;
+      if (!b) return bmInfo.replaceChildren(el("p", { class: "small muted", i18n: "bm.none" }));
+      const rows = [["bm.file", b.file], ["bm.kind", b.kind.toUpperCase() + " / " + b.format], ["bm.zooms", b.minzoom + " to " + b.maxzoom],
+        ["ref.bounds", b.bounds.map((v) => v.toFixed(5)).join(", ")], ["bm.attribution", b.attribution || "-"], ["col.sha256", b.sha256]];
+      bmInfo.replaceChildren(el("dl", { class: "small" }, rows.flatMap(([k, v]) => [el("dt", { text: t(k) }), el("dd", { class: "break", text: v })])));
+    };
+    bmGo.addEventListener("click", async () => {
+      S.basemapPath = bmPath.value; bmGo.disabled = true;
+      try { S.basemap = await api("POST", "basemaps/open", { path: bmPath.value }); showInfo(); if (S.refResult) drawReference(out); else drawBasemapOnly(out); }
+      catch (e) { fail(e); } finally { bmGo.disabled = false; }
+    });
+    main.insertBefore(el("div", { class: "card" }, [el("h2", { i18n: "bm.title" }), guide("basemap"),
+      el("div", { class: "controls" }, [field("bm.path", bmPath, "bm.formats"), bmGo]), bmInfo, el("p", { class: "muted small", i18n: "bm.offline" })]), main.children[main.children.length - 3]);
+    main.insertBefore(el("div", { class: "spacer" }), main.children[main.children.length - 3]);
+    showInfo();
+    if (S.refResult) drawReference(out); else if (S.basemap) drawBasemapOnly(out);
+  }
+  function drawBasemapOnly(out) {
+    clearCharts();
+    out.replaceChildren(basemapCard("bm.map", { type: "FeatureCollection", features: [] }));
   }
   function drawReference(out) {
     clearCharts();
@@ -522,6 +563,7 @@
     if (r.points.length) layers.push({ type: "points", label: t("ref.points"), shape: "diamond", size: 6, color: TOOL, labels: r.points.length <= 50, data: r.points.map((p) => ({ x: p.x, y: p.y, label: p.label, tip: p.label })) });
     chart(mapNode, { name: "reference_layer_preview", title: t("ref.map"), equal: true, height: 420, xLabel: t("axis.east"), yLabel: t("axis.north"),
       xShort: t("axis.east_short"), yShort: t("axis.north_short"), layers, csv: { columns: ["x", "y", "label"], rows: r.points } });
+    if (S.basemap && r.geojson) out.append(el("div", { class: "spacer" }), basemapCard("bm.map", r.geojson));
   }
 
   // ------------------------------------------------------------------ cases (read-only)

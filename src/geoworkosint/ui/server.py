@@ -34,8 +34,8 @@ PORT_ATTEMPTS = 20
 MAX_BODY = 8 * 1024 * 1024
 TOKEN_HEADER = "X-GeoWork-Token"
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-       "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
-       "form-action 'none'")
+       "connect-src 'self'; font-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; "
+       "frame-ancestors 'none'; form-action 'none'")
 
 #: Documented routes; a test calls every one. POST routes need the token header and a JSON body.
 ROUTES: tuple[tuple[str, str, str], ...] = (
@@ -45,6 +45,10 @@ ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/api/method_cards", "method cards in this checkout"),
     ("GET", "/api/method_cards/{name}", "one method card (Markdown)"),
     ("GET", "/api/jobs/{job_id}", "a background job: state, progress, result"),
+    ("GET", "/api/basemaps", "offline basemaps opened in this session"),
+    ("GET", "/api/basemaps/{id}/style.json", "a MapLibre style whose sources are on this computer only"),
+    ("GET", "/api/basemaps/{id}/tiles/{z}/{x}/{y}", "one MBTiles tile (204 when absent)"),
+    ("GET", "/api/basemaps/{id}/archive", "a PMTiles archive, by HTTP range"),
     ("POST", "/api/geodesic/inverse", "distance and azimuths between two points {lat1, lon1, lat2, lon2}"),
     ("POST", "/api/geodesic/direct", "the point reached along an azimuth {lat, lon, azimuth, distance}"),
     ("POST", "/api/scenarios/generate", "a synthetic geometry scenario and its fitted likelihood {seed, params}"),
@@ -53,6 +57,7 @@ ROUTES: tuple[tuple[str, str, str], ...] = (
     ("POST", "/api/jobs/{job_id}/cancel", "cancel a background job"),
     ("POST", "/api/cases/inspect", "verify a case folder and list its objects, read-only {path}"),
     ("POST", "/api/geodata/preview", "read a reference layer file and show what an import would record {path, meta}"),
+    ("POST", "/api/basemaps/open", "open an MBTiles or PMTiles file on this computer as a basemap {path}"),
     ("POST", "/api/quit", "stop the server"),
 )
 
@@ -79,6 +84,7 @@ class AppServer(ThreadingHTTPServer):
         self.token = secrets.token_urlsafe(32)
         self.jobs = api.Jobs()
         self.web = i18n.web_dir()
+        self.basemaps = api.Basemaps()
 
     @property
     def url(self) -> str:
@@ -126,6 +132,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(421, b"wrong host", "text/plain")
         path = urlparse(self.path).path
         try:
+            if path.startswith("/api/basemaps/") and path.count("/") >= 4:
+                return self._basemap(path)
             if path.startswith("/api/"):
                 return self._json(200, self._get_api(path[5:]))
             return self._static(path)
@@ -151,6 +159,36 @@ class Handler(BaseHTTPRequestHandler):
             return api.method_card(parts[1])
         if len(parts) == 2 and parts[0] == "jobs":
             return self.server.jobs.get(parts[1])
+        if parts == ["basemaps"]:
+            return self.server.basemaps.list()
+        raise api.ApiError("not_found", "no such route", 404)
+
+    def _basemap(self, path: str) -> None:
+        parts = [unquote(p) for p in path.split("/") if p][2:]
+        arch = self.server.basemaps.get(parts[0])
+        rest = parts[1:]
+        if rest == ["style.json"]:
+            return self._json(200, self.server.basemaps.style(parts[0], "http://" + self.headers.get("Host", "")))
+        if len(rest) == 4 and rest[0] == "tiles" and all(p.isdigit() for p in rest[1:]):
+            got = arch.tile(*(int(p) for p in rest[1:]))
+            if got is None:
+                return self._send(204, b"", "application/octet-stream")
+            return self._send(200, got[0], got[1].pop("Content-Type"), got[1])
+        if rest == ["archive"] and arch.kind == "pmtiles":
+            size, rng = arch.size, self.headers.get("Range", "")
+            extra = {"Accept-Ranges": "bytes"}
+            if not rng:
+                return self._send(200, arch.read_range(0, size - 1), "application/octet-stream", extra)
+            try:
+                unit, spec = rng.split("=", 1)
+                a, b = spec.split(",")[0].strip().split("-")
+                start, end = (int(a), min(int(b), size - 1)) if a else (max(0, size - int(b)), size - 1)
+                if unit.strip() != "bytes" or start > end or start >= size:
+                    raise ValueError
+            except ValueError:
+                return self._send(416, b"", "text/plain", {"Content-Range": f"bytes */{size}"})
+            extra["Content-Range"] = f"bytes {start}-{end}/{size}"
+            return self._send(206, arch.read_range(start, end), "application/octet-stream", extra)
         raise api.ApiError("not_found", "no such route", 404)
 
     def _static(self, path: str) -> None:
@@ -206,6 +244,7 @@ class Handler(BaseHTTPRequestHandler):
             ("scenarios", "open"): lambda: api.scenario_open(body),
             ("cases", "inspect"): lambda: api.case_inspect(body),
             ("geodata", "preview"): lambda: api.geodata_preview(body),
+            ("basemaps", "open"): lambda: self.server.basemaps.open(body),
         }
         key = tuple(parts)
         if key in table:

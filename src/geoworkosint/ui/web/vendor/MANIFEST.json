@@ -1,0 +1,50 @@
+{
+  "note": "Third-party browser code, copied unmodified from the npm packages named; checked by tests/test_phase5_basemap.py.",
+  "packages": {
+    "maplibre-gl": {
+      "version": "5.24.1",
+      "licence": "BSD-3-Clause",
+      "npm_tarball_sha256": "b84d7fdf7fba5922fd3fff9a92733936c7a03b99165afc6c84f41c311bdbfa9d",
+      "source": "https://registry.npmjs.org/maplibre-gl/-/maplibre-gl-5.24.1.tgz"
+    },
+    "pmtiles": {
+      "version": "4.5.0",
+      "licence": "BSD-3-Clause",
+      "npm_tarball_sha256": "23ae7c575578ad24cd579377d69c46550631da219e6f179997ec2cf3b8c937e5",
+      "source": "https://registry.npmjs.org/pmtiles/-/pmtiles-4.5.0.tgz",
+      "licence_note": "the npm package ships no licence file; LICENSE-pmtiles.txt reproduces the BSD-3-Clause text of the protomaps/PMTiles repository"
+    }
+  },
+  "files": {
+    "LICENSE-maplibre-gl.txt": {
+      "package": "maplibre-gl",
+      "sha256": "ee5fc05a0677eaf69601d2c7db0d9ecd6cc27c3abc1d0733bc9ed34707cf8ef2",
+      "bytes": 5984
+    },
+    "LICENSE-pmtiles.txt": {
+      "package": "pmtiles",
+      "sha256": "6ca7ffebbdf0322cd300225b5a6e3f43921b3136f03f4921f50c99234c9a2c6d",
+      "bytes": 1521
+    },
+    "maplibre-gl-csp-worker.js": {
+      "package": "maplibre-gl",
+      "sha256": "58534d0ebbe8535cd22d19eb3739788898667390ab9b22b87edfe55b9c85d0a5",
+      "bytes": 457880
+    },
+    "maplibre-gl-csp.js": {
+      "package": "maplibre-gl",
+      "sha256": "2835432eb59578c24e9bc7fbcef6f6f03f2af3f60951b940db875125ff617ddb",
+      "bytes": 972874
+    },
+    "maplibre-gl.css": {
+      "package": "maplibre-gl",
+      "sha256": "ab1e70d59ec40465bae7e7030da2f3ccf28133fd502e62bd598eefbadfd7a732",
+      "bytes": 70024
+    },
+    "pmtiles.js": {
+      "package": "pmtiles",
+      "sha256": "caf981bc46f6327ee7e65d5dc964d89d38a69f60edca2bd4c5c890c21b554c6c",
+      "bytes": 20229
+    }
+  }
+}

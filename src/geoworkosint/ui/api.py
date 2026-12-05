@@ -260,6 +260,10 @@ def scenario_view(sc: Scenario, prior: str = "uniform") -> dict:
         "constraints": [c.describe() for c in post.constraints], "diagnostics": run_all(post),
         "layer": None if layer is None else {"title": layer["title"], "licence": layer["licence"], "segments": _layer_segments(layer, frame)},
     }
+    out["fit"]["geojson"] = _geo_overlay(post, frame, {"0.5": out["fit"]["outline50"], "0.95": out["fit"]["outline95"]},
+        [{"role": "point", "label": q["id"], "lat_deg": q["lat_deg"], "lon_deg": q["lon_deg"]} for q in points]
+        + [{"role": "map", "label": "", "lat_deg": best.lat_deg, "lon_deg": best.lon_deg},
+           {"role": "truth", "label": "", "lat_deg": truth.lat_deg, "lon_deg": truth.lon_deg}])
     return out
 
 
@@ -290,6 +294,78 @@ def scenario_open(body: dict) -> dict:
     if prior not in PRIOR_OPTIONS:
         raise ApiError("out_of_range", "unknown prior", field="prior")
     return scenario_view(sc, prior)
+
+
+# --------------------------------------------------------------------------- offline basemaps
+class Basemaps:
+    """Basemap archives opened in this session, each under an unguessable identifier."""
+
+    MAX_OPEN = 8
+
+    def __init__(self) -> None:
+        self._open: dict[str, Any] = {}
+        self._lock = threading.Lock()
+
+    def open(self, body: dict) -> dict:
+        import secrets
+        from ..geodata.layers import LayerError
+        from ..geodata.tiles import open_archive
+        raw = body.get("path")
+        if not isinstance(raw, str) or not raw.strip():
+            raise ApiError("path_missing", "no file given")
+        try:
+            arch = open_archive(raw.strip())
+        except LayerError as exc:
+            raise ApiError(exc.code, str(exc)) from None
+        with self._lock:
+            for key, other in list(self._open.items()):     # the same file opened again keeps its identifier
+                if other.sha256 == arch.sha256 and other.path == arch.path:
+                    arch.close()
+                    return {"id": key, **other.describe()}
+            if len(self._open) >= self.MAX_OPEN:
+                oldest = next(iter(self._open))
+                self._open.pop(oldest).close()
+            key = secrets.token_urlsafe(12)
+            self._open[key] = arch
+        return {"id": key, **arch.describe()}
+
+    def get(self, key: str):
+        with self._lock:
+            arch = self._open.get(key)
+        if arch is None:
+            raise ApiError("basemap_unknown", "that basemap is not open", 404)
+        return arch
+
+    def list(self) -> list[dict]:
+        with self._lock:
+            return [{"id": k, **a.describe()} for k, a in self._open.items()]
+
+    def style(self, key: str, base_url: str) -> dict:
+        from ..geodata.layers import LayerError
+        from ..geodata.tiles import style
+        try:
+            return style(self.get(key), base_url, key)
+        except LayerError as exc:
+            raise ApiError(exc.code, str(exc)) from None
+
+
+def _geo_overlay(post, frame: LocalFrame, outlines: dict[str, list], points: list[dict]) -> dict:
+    """Credible-region outlines and points as WGS84 GeoJSON, for drawing over a basemap."""
+    feats = []
+    for level, segs in outlines.items():
+        if not segs:
+            continue
+        a = np.asarray(segs, dtype=float).reshape(-1, 4)
+        lat0, lon0, _ = frame.to_geodetic(a[:, 0], a[:, 1], 0.0)
+        lat1, lon1, _ = frame.to_geodetic(a[:, 2], a[:, 3], 0.0)
+        lines = [[[round(float(x0), 7), round(float(y0), 7)], [round(float(x1), 7), round(float(y1), 7)]]
+                 for x0, y0, x1, y1 in zip(lon0, lat0, lon1, lat1)]
+        feats.append({"type": "Feature", "properties": {"role": "region", "level": level},
+                      "geometry": {"type": "MultiLineString", "coordinates": lines}})
+    for p in points:
+        feats.append({"type": "Feature", "properties": {"role": p["role"], "label": p.get("label", "")},
+                      "geometry": {"type": "Point", "coordinates": [round(float(p["lon_deg"]), 7), round(float(p["lat_deg"]), 7)]}})
+    return {"type": "FeatureCollection", "features": feats}
 
 
 # --------------------------------------------------------------------------- background jobs
@@ -398,13 +474,20 @@ def geodata_preview(body: dict) -> dict:
                 segs += _segments(shapely.transform(g, proj))
                 if len(segs) > 200_000:
                     break
-        out.update({"points": pts, "segments": segs[:200_000],
+        import json as _json
+        gj = [{"type": "Feature", "properties": {"_tip": str(f["properties"].get("name") or f["id"])[:80]},
+               "geometry": _json.loads(shapely.to_geojson(shapely.set_precision(g, 1e-7)))}
+              for g, f in zip(geoms[:20_000], layer["features"][:20_000])]
+        out.update({"points": pts, "segments": segs[:200_000], "geojson": {"type": "FeatureCollection", "features": gj},
                     "properties": [f["properties"] for f in layer["features"][:200]]})
     else:
         corners = [(b["west"], b["south"]), (b["east"], b["south"]), (b["east"], b["north"]), (b["west"], b["north"])]
         xy = [frame.to_enu(float(la), float(lo)) for lo, la in corners]
         xy = [(float(e), float(n)) for e, n, _ in xy]
-        out.update({"points": [], "segments": [[*xy[i], *xy[(i + 1) % 4]] for i in range(4)], "properties": []})
+        ring = [[float(lo), float(la)] for lo, la in corners + corners[:1]]
+        out.update({"points": [], "segments": [[*xy[i], *xy[(i + 1) % 4]] for i in range(4)], "properties": [],
+                    "geojson": {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"_tip": layer["title"]},
+                                "geometry": {"type": "Polygon", "coordinates": [ring]}}]}})
     return out
 
 

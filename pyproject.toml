@@ -31,11 +31,16 @@ geodata = [
     "rasterio>=1.4",
     "shapely>=2.0",
 ]
+solar = [
+    "skyfield>=1.49",
+    "skyfield-data>=6",
+]
 test = [
     "pytest>=8",
     "hypothesis>=6",
     "rfc8785>=0.1.4",
     "pillow>=10",
+    "pmtiles>=3.4",
 ]
 
 [project.scripts]
@@ -47,7 +52,7 @@ geoworkosint-ui = "geoworkosint.ui.server:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-geoworkosint = ["py.typed", "schemas/*.json", "schemas/examples/*.json", "ui/web/*", "ui/web/locales/*.json", "geodata/worker.py"]
+geoworkosint = ["py.typed", "schemas/*.json", "schemas/examples/*.json", "ui/web/*", "ui/web/locales/*.json", "ui/web/vendor/*", "geodata/worker.py"]
 geoworkosint_verifier = ["py.typed"]
 
 [tool.pytest.ini_options]
