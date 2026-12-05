@@ -153,7 +153,48 @@ def combined(seed: int, params: dict | None = None) -> Scenario:
     return Scenario("combined", MetadataModule.version, seed, p, truth, {**g.noise, **noise}, g.observations + meta, module_params)
 
 
-GENERATORS: dict[str, Callable[[int, dict | None], Scenario]] = {"geometry": geometry, "combined": combined}
+SOLAR_DEFAULTS = {"region": {"lat_deg": "3.139", "lon_deg": "101.6869", "half_width_m": "60000"}, "objects": 1,
+                  "azimuth_sigma_deg": "0.5", "ratio_sigma": "0.01", "time_sigma_s": "60", "time_half_width_s": None,
+                  "outlier_probability": "0", "year": 2026}
+
+
+def solar(seed: int, params: dict | None = None) -> Scenario:
+    """A hidden place in a square region and a hidden instant when the Sun is 15 to 70 degrees high, with
+    shadow measurements and a capture time drawn by M2's ``simulate``."""
+    from ..geo import LocalFrame
+    from ..geo.sun import sun_altaz
+    from ..modules.m2_solar import SolarModule
+    import calendar
+    p = {**SOLAR_DEFAULTS, **(params or {})}
+    rng = _rng("solar", seed)
+    reg = p["region"]
+    centre = GeoPoint(float(Decimal(reg["lat_deg"])), float(Decimal(reg["lon_deg"])))
+    half = float(Decimal(reg["half_width_m"]))
+    e, n = rng.uniform(-0.9 * half, 0.9 * half, 2)
+    lat, lon, _ = LocalFrame(centre).to_geodetic(e, n, 0.0)
+    hidden = GeoPoint(float(lat), float(lon))
+    start = calendar.timegm((int(p["year"]), 1, 1, 0, 0, 0))
+    for _ in range(1000):
+        t = start + float(rng.uniform(0, 365 * 86400))
+        alt, _ = sun_altaz(hidden.lat_deg, hidden.lon_deg, t)
+        if 15 <= float(alt[0]) <= 70:
+            break
+    else:
+        raise ValueError("no daylight time found")
+    truth = {"unknown": {k: v for k, v in hidden.to_record().items() if k != "h_m"}, "unix_s": _d(round(t), 0),
+             "objects": [{"object_id": f"O{k + 1}"} for k in range(int(p["objects"]))],
+             "region": {**{k: v for k, v in centre.to_record().items() if k != "h_m"}, "half_width_m": _d(half, 3)}}
+    noise = {"azimuth_sigma_deg": p["azimuth_sigma_deg"], "ratio_sigma": p["ratio_sigma"], "outlier_probability": p["outlier_probability"]}
+    if p.get("time_half_width_s"):
+        noise["time_half_width_s"] = p["time_half_width_s"]
+    else:
+        noise["time_sigma_s"] = p["time_sigma_s"]
+    obs = SolarModule().simulate(truth, noise, rng)
+    return Scenario("solar", SolarModule.version, seed, p, truth, noise, obs,
+                    {"M2_solar": {"outlier_probability": p["outlier_probability"]}})
+
+
+GENERATORS: dict[str, Callable[[int, dict | None], Scenario]] = {"geometry": geometry, "combined": combined, "solar": solar}
 
 
 def generate(generator: str, seed: int, params: dict | None = None) -> Scenario:

@@ -183,3 +183,56 @@ def run_combined_calibration(params: dict, seeds, levels=LEVELS, progress=None, 
         if progress is not None:
             progress(k + 1, len(seeds))
     return res
+
+
+# --------------------------------------------------------------------------- any generator (Phase 5)
+def scenario_constraints(sc: Scenario):
+    """Constraints for any generated scenario, by observation kind."""
+    from ..infer import Constraint
+    from ..modules import SolarModule
+    if sc.generator in ("combined", "geometry") and "M1_geometry" in sc.module_params:
+        out = combined_constraints(sc)
+    else:
+        out = []
+    solar_obs = [o for o in sc.observations if o["kind"] in ("event_time", "shadow_azimuth", "shadow_length")]
+    if solar_obs:
+        out.append(Constraint(SolarModule(), solar_obs, sc.module_params.get("M2_solar", {}), "M2_solar"))
+    terrain_obs = [o for o in sc.observations if o["kind"] == "elevation_angle"]
+    if terrain_obs:
+        from ..modules.m3_terrain import TerrainModule
+        out.append(Constraint(TerrainModule(), terrain_obs, sc.module_params["M3_terrain"], "M3_terrain"))
+    return out
+
+
+def infer_any(sc: Scenario, priors=None, **kw):
+    from ..infer import infer
+    reg = sc.truth["region"]
+    centre = GeoPoint(float(reg["lat_deg"]), float(reg["lon_deg"]))
+    return infer(centre, float(reg["half_width_m"]), scenario_constraints(sc), priors, **kw)
+
+
+def run_generic_calibration(generator: str, params: dict, seeds, levels=LEVELS, progress=None, cancelled=None, **kw) -> CalibrationResult:
+    from ..geo import inverse
+    from ..infer.regions import credible_region, map_point, truth_level as tl
+    seeds = list(seeds)
+    res = CalibrationResult(len(seeds), {lv: 0 for lv in levels})
+    for k, seed in enumerate(seeds):
+        if cancelled is not None and cancelled():
+            raise InterruptedError("calibration cancelled")
+        sc = generate(generator, seed, params)
+        post = infer_any(sc, **kw)
+        truth = GeoPoint.from_record(sc.truth["unknown"])
+        cell = post.cells.locate_point(truth)
+        res.digests.append(post.digest())
+        res.errors_m.append(inverse(map_point(post), truth).distance_m)
+        if cell < 0:
+            res.outside_grid += 1
+            res.truth_levels.append(1.0)
+        else:
+            res.truth_levels.append(tl(post, cell))
+            for lv in levels:
+                if credible_region(post, lv)[cell]:
+                    res.contained[lv] += 1
+        if progress is not None:
+            progress(k + 1, len(seeds))
+    return res
