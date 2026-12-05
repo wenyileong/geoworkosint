@@ -599,6 +599,17 @@ Effort is given as relative size (S, M, L, XL) rather than dates, because AI-ass
 
 **Exit gate:** end-to-end synthetic case (image to measurement to M1, M2, M3 fusion to report) passes; calibration within tolerance.
 
+**Phase 5 design notes (added December 2026, before building).**
+
+- *Frames (5.1).* ffprobe lists every frame's presentation time and key-frame flag; ffmpeg extracts a frame (by number or time) to PNG as a derivative, with the tool record and the frame time in the ledger. Stills are handled as one-frame media. Previews are blurred by default (SAFE-01, MEDIA-06); revealing one in a case is a `view` event.
+- *Measurement (5.2).* A pinhole lens model (focal length in pixels from focal length and sensor width, or stated) turns pixel positions into angles; pixel uncertainty is propagated to the angle by the derivative of the model. Tools: bearing of a pixel column relative to the optical axis, elevation of a pixel row for a level camera, direction of a segment in a north-up overhead image, and ratio of two lengths. Each measurement is a `measure` event whose output is the observation records it produced, so every observation names the frame it came from.
+- *M2 Solar (5.3).* Skyfield computes the Sun's apparent position (JPL DE421 ephemeris, shipped by the `skyfield-data` package so that nothing is downloaded). For many candidate locations at once, the geocentric apparent direction is rotated into each location's horizon frame with Skyfield's own rotation; topocentric parallax (under 9 arcseconds) is ignored, and standard refraction is applied. Observations: shadow azimuth, shadow-to-height ratio and capture time (a window or a normal), with the time integrated out on a grid.
+- *M3 Terrain (5.4).* An elevation model imported as a reference layer is resampled by the isolated worker onto a local grid around the analysis region. Horizon profiles are computed by marching along each azimuth with bilinear interpolation, Earth curvature and a stated refraction coefficient (0.13 by default); the skyline observation is a set of elevation angles at azimuths, from true north or relative to the camera axis (heading integrated out, as in M1).
+- *Shared camera heading.* M1 and M3 each integrate out an unknown camera heading separately. That treats one heading as two, which loses information rather than adding false certainty; a joint treatment is deferred.
+- *Online reference data (5.5).* Fetching is off by default and limited to hosts the user lists. Each request is captured as WARC through the acquisition layer and then imported as a reference layer whose record names the request; Overpass JSON is converted to GeoJSON.
+- *Offline basemap (5.6).* MapLibre GL JS (its CSP build, bundled) draws a basemap from a local MBTiles or PMTiles file served by the local server; vector tiles get a neutral style generated from the file's own layer list. No tile source on the internet is supported in Phase 5.
+- *Interface and cases.* The interface still never writes to a case: measurements made in it are downloaded as observation files and recorded through the Python interface, which holds the signing key. Writing from the interface waits for key handling in the desktop application.
+
 ### Phase 6: Acoustic module (size L)
 
 | WP | Work package | Deliverable |
