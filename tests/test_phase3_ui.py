@@ -22,8 +22,8 @@ from geoworkosint.ui import api, i18n, server
 
 WEB = i18n.web_dir()
 NAMESPACES = ("app|top|mode|theme|a11y|nav|title|intro|guide|common|overview|col|launcher|sim|unit|map|axis|chart|cal|geo|"
-              "cases|outcome|methods|level|issue|error|frame|issues|diag|flag|ref|bm|media")
-PAGES = ("overview", "simulator", "calibration", "geodesy", "reference", "media", "cases", "methods")
+              "cases|outcome|methods|level|issue|error|frame|issues|diag|flag|ref|bm|media|sound")
+PAGES = ("overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods")
 
 
 @pytest.fixture(scope="module")
@@ -119,6 +119,9 @@ def test_every_documented_route_answers(srv, tmp_path):
         "/api/media/open": {"path": str(tmp_path / "missing.png")},
         "/api/media/measure": {"lens": None, "item": {"tool": "stated_time", "unix_s": "1780000000", "sigma_s": "60"}},
         "/api/media/file": {"id": "nope", "frame": 0, "items": []},
+        "/api/audio/view": {"id": "nope"}, "/api/audio/file": {"id": "nope", "items": []},
+        "/api/audio/sync": {"id_a": "nope", "id_b": "nope"},
+        "/api/audio/event": {"item": {"tool": "onset", "event_id": "E1", "sensor_id": "V1", "time_s": "1", "sigma_s": "0.002"}},
     }
     job = _json(srv, "POST", "/api/calibration", bodies["/api/calibration"])[1]["job_id"]
     from geoworkosint.sim.basemap import synthetic_mbtiles
@@ -155,7 +158,7 @@ def test_every_documented_route_answers(srv, tmp_path):
         if route in ("/api/geodata/preview", "/api/media/open"):
             assert status == 400 and body["error"] == "path_not_file"
             continue
-        if route == "/api/media/file":
+        if route in ("/api/media/file", "/api/audio/view", "/api/audio/file", "/api/audio/sync"):
             assert status == 404 and body["error"] == "media_unknown"
             continue
         if route == "/api/method_cards/{name}" and not api.method_cards():
@@ -243,7 +246,7 @@ def _used_keys() -> set[str]:
     keys |= set(re.findall(r'data-i18n(?:-title|-aria)?="([a-z_0-9.]+)"', (WEB / "index.html").read_text(encoding="utf-8")))
     keys = {k for k in keys if not k.endswith(".") and not k.endswith("_")}
     keys |= {f"{p}.{page}" for p in ("title", "intro") for page in PAGES}
-    keys |= {f"guide.{g}" for g in ("map", "map_relative", "coverage", "errors", "diagnostics", "basemap", "media")}
+    keys |= {f"guide.{g}" for g in ("map", "map_relative", "coverage", "errors", "diagnostics", "basemap", "media", "sound")}
     keys |= {f"flag.{f}" for f in ("conflict", "gross_bearing", "suspected_forgery")} | {"ref.kind_vector", "ref.kind_raster"}
     keys |= {f"chart.range_{k}" for k in ("x0", "x1", "y0", "y1")}
     keys |= {f"launcher.{k}" for k in ("chocolatey_shim", "scoop_shim")} | {f"frame.{k}" for k in m1_geometry.ANGLE_FRAMES}
@@ -252,10 +255,11 @@ def _used_keys() -> set[str]:
     for mod in (m1_geometry, m0_metadata):
         src = Path(mod.__file__).read_text(encoding="utf-8")
         keys |= {f"issue.{c}" for c in re.findall(r'Issue\("(?:error|warning)", "([a-z_]+)"', src)}
-    from geoworkosint.media import frames as mf, measure as mm
+    from geoworkosint.media import audio as ma, frames as mf, measure as mm, sync as ms
+    keys |= {"sound.tool_onset", "sound.tool_flash_to_bang"}
     tools = ("column_bearing", "skyline_point", "segment_azimuth", "length_ratio", "stated_time")
     keys |= {f"media.tool_{k}" for k in tools} | {f"media.tool_note_{k}" for k in tools}
-    for mod in (mf, mm):
+    for mod in (mf, mm, ma, ms):
         keys |= {f"error.{c}" for c in re.findall(r'(?:Measure|Media)Error\("([a-z_]+)"', Path(mod.__file__).read_text(encoding="utf-8"))}
     from geoworkosint.geodata import fetch as gf, layers as gl, priors as gp, tiles as gt
     for mod in (gl, gp, gt, gf):

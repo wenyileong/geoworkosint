@@ -622,6 +622,8 @@ Effort is given as relative size (S, M, L, XL) rather than dates, because AI-ass
 
 **Exit gate:** synthetic multi-video scenarios recovered within stated uncertainty, including injected sync errors.
 
+**Phase 6 as built (version 0.8.0).** All three work packages are delivered and the exit gate is met. Additions to the plan: a read-only Sound page; synchronisation against a common sound from a known place (its travel-time difference is modelled); at most one gross timing reading, with the probability that each reading is the wrong one; and the likelihood averaged over each cell, without which narrow arrival-time peaks were missed by the coarse first grid.
+
 ### Phase 7: Doppler and orbital module (size L)
 
 | WP | Work package | Deliverable |

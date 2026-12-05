@@ -62,6 +62,10 @@ ROUTES: tuple[tuple[str, str, str], ...] = (
     ("POST", "/api/media/open", "open an image or video on this computer for measuring, read-only {path}"),
     ("POST", "/api/media/measure", "the observation one measured item gives {lens, item}"),
     ("POST", "/api/media/file", "the measurement file of a frame, for download {id, frame, lens, items}"),
+    ("POST", "/api/audio/view", "waveform, spectrogram and proposed onsets of an open file {id, start_s, end_s}"),
+    ("POST", "/api/audio/event", "the observation one marked sound event gives {item}"),
+    ("POST", "/api/audio/file", "the event file of a recording, for download {id, items}"),
+    ("POST", "/api/audio/sync", "the clock offset between two open recordings by cross-correlation {id_a, id_b, max_lag_s, start_s, end_s}"),
     ("POST", "/api/quit", "stop the server"),
 )
 
@@ -256,6 +260,10 @@ class Handler(BaseHTTPRequestHandler):
             ("media", "open"): lambda: self.server.media.open(body),
             ("media", "measure"): lambda: api.media_measure(body),
             ("media", "file"): lambda: api.media_file(body, self.server.media),
+            ("audio", "view"): lambda: api.audio_view(body, self.server.media),
+            ("audio", "event"): lambda: api.audio_event(body),
+            ("audio", "file"): lambda: api.audio_file(body, self.server.media),
+            ("audio", "sync"): lambda: api.audio_sync(body, self.server.media),
         }
         key = tuple(parts)
         if key in table:

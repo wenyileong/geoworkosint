@@ -45,6 +45,10 @@
         "event_time",
         "position",
         "frequency",
+        "acoustic_onset",
+        "clock_offset",
+        "air_temperature",
+        "flash_to_bang",
         "promoted_metadata",
         "other"
       ]
@@ -96,6 +100,7 @@
             "utc",
             "local_known_offset",
             "local_unknown_offset",
+            "media_clock",
             "not_applicable"
           ]
         },

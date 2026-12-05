@@ -17,8 +17,9 @@ The full design is in [`docs/build-plan.md`](docs/build-plan.md). Development an
 | 3 | Simulator, geometry core (M1) and the local interface | Complete (0.5.0) |
 | 4 | Inference engine, M0 metadata module and reference geodata | Complete (0.6.0) |
 | 5 | Media workbench, solar and terrain; online reference data and offline basemap | Complete (0.7.0) |
-| 6 | Acoustic module | Next |
-| 7 to 10 | Doppler, reporting, hardening, external validation | Planned |
+| 6 | Acoustic module | Complete (0.8.0) |
+| 7 | Doppler and orbital module | Next |
+| 8 to 10 | reporting, hardening, external validation | Planned |
 
 ## Repository layout
 
@@ -157,6 +158,20 @@ record_measurement_file(case, frame, json.load(open("measurements.json")))   # f
 
 `geoworkosint.sim.e2e.build_case(case)` runs the whole chain on invented images (the Phase 5 exit gate): a level photograph with landmarks and a skyline and an overhead shadow photograph are drawn from a hidden truth, measured from their pixels, located by M1, M2 and M3 together, and summarised (`geoworkosint.report`). Reference data can be fetched online only from hosts a `FetchPolicy` names (`geoworkosint.geodata.fetch`), each request kept as WARC; basemaps are local MBTiles or PMTiles files only. Evidence: [`docs/validation/phase5_calibration.json`](docs/validation/phase5_calibration.json); method cards for [M2](compliance/method_cards/m2-solar.md), [M3](compliance/method_cards/m3-terrain.md) and [measuring on images](compliance/method_cards/media-measurement.md).
 
+## Sound and synchronisation (Phase 6)
+
+`geoworkosint.media.audio` decodes sound with ffmpeg (separate program, working copy) on the file's own clock, draws waveforms and spectrograms, proposes onsets and turns marked events into `acoustic_onset` and `flash_to_bang` observations. `geoworkosint.media.sync` finds the offset between two recordings' clocks by PHAT-weighted cross-correlation, with an uncertainty from the scatter across parts of the span and a warning when the sound repeats. `AcousticModule` (M4) locates the source from arrival-time differences and flash-to-bang ranges, with the speed of sound from the air temperature, the clock offsets, emission times and recorder positions integrated out, and at most one wrong reading set aside (`outlier_weights` says which).
+
+```python
+from geoworkosint.media.audio import record_event_file
+from geoworkosint.media.sync import record_sync_file
+
+record_event_file(case, video_sha, json.load(open("events.json")))   # from the Sound page
+record_sync_file(case, json.load(open("sync.json")))                 # cross-correlated again on the case's copies
+```
+
+`geoworkosint.sim.acoustic_e2e.build_case(case, sync_error_s=0.25)` runs the Phase 6 exit gate on invented videos: recorders on clocks seconds apart, synchronised from a loudspeaker announcement, located by M4, with an injected synchronisation error identified. Evidence: [`docs/validation/phase6_calibration.json`](docs/validation/phase6_calibration.json); method card: [M4](compliance/method_cards/m4-acoustic.md).
+
 ## The interface
 
 ```
@@ -173,6 +188,7 @@ The interface opens in your browser and runs entirely on your computer: the serv
 | Calibration | Run many combined scenarios in the background (with progress and cancel) and compare stated with observed coverage |
 | Geodesy | Distance and azimuths between two points; the point reached along an azimuth |
 | Reference data | Read a map file in the isolated worker and see what an import would record, and where the layer lies; open an offline basemap (MBTiles or PMTiles) to draw layers and results over |
+| Sound | Open recordings, see their waveform and spectrogram, accept proposed onsets or click to mark events, add flash-to-bang delays, and find the offset between two recordings' clocks; download the event and synchronisation files |
 | Measuring | Open a photograph or video, step through frames, and measure bearings, skyline points, shadow directions and length ratios by clicking on a picture that stays blurred until you choose to see it; download the measurement file |
 | Case check | Verify a case folder and list its objects, read-only |
 | Methods | The method cards |

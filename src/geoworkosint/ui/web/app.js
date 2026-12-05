@@ -141,7 +141,7 @@
   }
   function route() {
     const page = (location.hash.replace(/^#\//, "") || "overview").split("?")[0];
-    S.page = ["overview", "simulator", "calibration", "geodesy", "reference", "media", "cases", "methods"].includes(page) ? page : "overview";
+    S.page = ["overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods"].includes(page) ? page : "overview";
     document.querySelectorAll(".sidenav a").forEach((a) => a.classList.toggle("active", a.dataset.page === S.page));
     render();
   }
@@ -150,7 +150,7 @@
     const main = document.getElementById("main");
     main.replaceChildren();
     ({ overview: renderOverview, simulator: renderSimulator, calibration: renderCalibration, geodesy: renderGeodesy,
-      reference: renderReference, media: renderMedia, cases: renderCases, methods: renderMethods })[S.page](main);
+      reference: renderReference, media: renderMedia, sound: renderSound, cases: renderCases, methods: renderMethods })[S.page](main);
   }
 
   // ------------------------------------------------------------------ overview
@@ -685,6 +685,141 @@
     };
     img.onerror = () => pic.replaceChildren(el("p", { class: "err-text", i18n: "media.frame_failed" }));
     img.src = "api/media/" + encodeURIComponent(info.id) + "/frames/" + M.frame;
+  }
+
+  // ------------------------------------------------------------------ sound: view, mark events, synchronise (read-only)
+  // Marked events become observations on the server (media.audio.run_event); offsets come from
+  // media.sync.cross_correlate. The downloaded files are recorded from Python, which checks them again.
+  function renderSound(main) {
+    main.append(...header("sound"));
+    const A = S.sound || (S.sound = { recs: [], sel: null, sigma: "0.002", event: "E1", items: {}, view: null, sync: {} });
+    const path = el("input", { type: "text", class: "input wide", placeholder: t("sound.path_placeholder"), "aria-label": t("sound.path") });
+    const open = el("button", { class: "btn", type: "button", i18n: "sound.open" });
+    const out = el("div", {});
+    open.addEventListener("click", async () => {
+      open.disabled = true;
+      try {
+        const r = await api("POST", "media/open", { path: path.value });
+        if (!r.audio || !r.audio.length) throw Object.assign(new Error("no audio"), { code: "no_audio" });
+        if (!A.recs.find((x) => x.id === r.id)) A.recs.push({ id: r.id, name: r.name, sha256: r.sha256, sensor: r.name.replace(/\.[^.]*$/, "") });
+        A.sel = r.id; A.view = null; path.value = ""; drawSound(out);
+      } catch (e) { fail(e); } finally { open.disabled = false; }
+    });
+    main.append(el("div", { class: "card" }, [guide("sound"), el("div", { class: "controls" }, [field("sound.path", path, "sound.formats"), open]),
+      el("p", { class: "muted small", i18n: "sound.readonly" })]), el("div", { class: "spacer" }), out);
+    drawSound(out);
+  }
+  function drawSound(out) {
+    clearCharts();
+    const A = S.sound;
+    if (!A.recs.length) { out.replaceChildren(); return; }
+    const rec = A.recs.find((x) => x.id === A.sel) || A.recs[0];
+    A.sel = rec.id;
+    const items = A.items[rec.id] || (A.items[rec.id] = []);
+    const chips = el("div", { class: "btn-row" }, A.recs.map((x) => el("button", { class: "btn " + (x.id === rec.id ? "" : "btn-ghost"), type: "button", text: x.name,
+      onclick: () => { A.sel = x.id; A.view = null; drawSound(out); } })));
+    const inp = (key, value, set) => { const x = el("input", { type: "text", class: "input", value, "aria-label": t(key) });
+      x.addEventListener("change", () => set(x.value)); return field(key, x); };
+    const startI = el("input", { type: "text", class: "input", value: A.view ? String(A.view.start_s) : "", "aria-label": t("sound.from") });
+    const endI = el("input", { type: "text", class: "input", value: A.view ? String(A.view.end_s) : "", "aria-label": t("sound.to") });
+    const show = el("button", { class: "btn", type: "button", i18n: "sound.show" });
+    const wave = el("div", {}), spec = el("div", {}), props = el("div", {});
+    async function load() {
+      try { A.view = await api("POST", "audio/view", { id: rec.id, start_s: startI.value || null, end_s: endI.value || null }); drawSound(out); }
+      catch (e) { fail(e); }
+    }
+    show.addEventListener("click", load);
+    async function mark(item) {
+      try { const r = await api("POST", "audio/event", { item }); items.push({ item, obs: r.observation }); drawSound(out); } catch (e) { fail(e); }
+    }
+    const onset = (time) => mark({ tool: "onset", event_id: A.event, sensor_id: rec.sensor, clock_id: rec.sensor, time_s: String(Math.round(time * 1e6) / 1e6), sigma_s: A.sigma });
+    const settings = el("div", { class: "pair" }, [inp("sound.sensor", rec.sensor, (v) => { rec.sensor = v; }), inp("sound.event", A.event, (v) => { A.event = v; }),
+      inp("sound.sigma", A.sigma, (v) => { A.sigma = v; }), field("sound.from", startI), field("sound.to", endI)]);
+    const kids = [el("div", { class: "card" }, [chips, el("p", { class: "small muted break", text: t("sound.info", { sha: rec.sha256.slice(0, 16) }) }), settings,
+      el("div", { class: "btn-row" }, [show])])];
+    const V = A.view;
+    if (V) {
+      const xs = [], ys = [];
+      V.envelope.time_s.forEach((tt, i) => { xs.push(tt, tt); ys.push(V.envelope.min[i], V.envelope.max[i]); });
+      const marked = items.filter((x) => x.item.tool === "onset").map((x) => ({ x: Number(x.item.time_s), y: 0, label: x.item.event_id, tip: x.item.event_id + "\n" + x.item.time_s + " s" }));
+      chart(wave, { name: "waveform_" + rec.sha256.slice(0, 12), title: t("sound.waveform"), height: 260, xLabel: t("sound.axis_time"), yLabel: t("sound.axis_amp"),
+        xShort: "t", yShort: "a", allowLog: false, onPick: (x) => onset(x),
+        layers: [{ type: "series", label: t("sound.waveform"), xs, ys, color: "#64748b", width: 1 },
+          { type: "points", label: t("sound.proposed"), shape: "ring", size: 7, color: TOOL, data: V.onsets.map((o) => ({ x: o.time_s, y: 0, label: "", tip: o.time_s + " s" })) },
+          { type: "points", label: t("sound.marked"), shape: "cross", size: 9, color: MAPC, labels: true, data: marked }],
+        csv: { columns: ["time_s", "min", "max"], rows: V.envelope.time_s.map((tt, i) => ({ time_s: tt, min: V.envelope.min[i], max: V.envelope.max[i] })) } });
+      const sp = V.spectrogram;
+      chart(spec, { name: "spectrogram_" + rec.sha256.slice(0, 12), title: t("sound.spectrogram"), height: 240, xLabel: t("sound.axis_time"), yLabel: t("sound.axis_freq"),
+        xShort: "t", yShort: "f", allowLog: false, onPick: (x) => onset(x),
+        layers: [{ type: "image", label: t("sound.power"), x0: V.start_s, x1: V.end_s, y0: 0, y1: sp.freq_hz[sp.freq_hz.length - 1], cols: sp.cols, rows: sp.rows, values: sp.values, floor: 0.02, alpha: 1 }] });
+      props.replaceChildren(V.onsets.length ? table([{ key: "sound.time", id: "t", num: true }, { key: "sound.strength", id: "s", num: true }, { key: "sound.accept", id: "a" }],
+        V.onsets.slice(0, 50).map((o) => ({ t: o.time_s, s: o.strength, a: "" }))) : el("p", { class: "small muted", i18n: "sound.no_proposals" }));
+      props.querySelectorAll("tbody tr").forEach((tr, i) => {
+        const o = V.onsets[i];
+        tr.lastChild.replaceChildren(el("button", { class: "btn btn-ghost", type: "button", i18n: "sound.accept_one",
+          onclick: () => mark({ tool: "onset", event_id: A.event, sensor_id: rec.sensor, clock_id: rec.sensor, time_s: String(o.time_s), sigma_s: String(Math.max(o.sigma_s, Number(A.sigma) || 0)) }) }));
+      });
+      kids.push(el("div", { class: "spacer" }), el("div", { class: "card" }, [el("p", { class: "small muted", i18n: "sound.click_note" }), wave, spec]),
+        el("div", { class: "spacer" }), el("div", { class: "card" }, [el("h2", { i18n: "sound.proposals" }), el("p", { class: "small muted", i18n: "sound.proposals_note" }), props]));
+    }
+    // flash-to-bang: a flash time from the Measuring page and a marked onset
+    const flashT = el("input", { type: "text", class: "input", placeholder: "12.360", "aria-label": t("sound.flash_time") });
+    const flashS = el("input", { type: "text", class: "input", value: "0.02", "aria-label": t("sound.flash_sigma") });
+    const fbBtn = el("button", { class: "btn btn-ghost", type: "button", i18n: "sound.add_flash" });
+    fbBtn.addEventListener("click", () => {
+      const bang = items.filter((x) => x.item.tool === "onset" && x.item.event_id === A.event)[0];
+      if (!bang) { toast(t("sound.need_bang")); return; }
+      mark({ tool: "flash_to_bang", event_id: A.event, sensor_id: rec.sensor, flash_time_s: flashT.value, flash_sigma_s: flashS.value, bang_time_s: bang.item.time_s, bang_sigma_s: bang.item.sigma_s });
+    });
+    const rows = items.map((x) => ({ tool: t("sound.tool_" + x.item.tool), event: x.item.event_id, sensor: x.item.sensor_id,
+      value: x.obs.kind === "flash_to_bang" ? x.obs.value.delay_s + " s" : x.obs.value.time_s + " s", sigma: x.obs.uncertainty.sigma }));
+    const dl = el("button", { class: "btn", type: "button", i18n: "sound.download", disabled: items.length ? null : "" });
+    dl.addEventListener("click", async () => {
+      try { const doc = await api("POST", "audio/file", { id: rec.id, items: items.map((x) => x.item) });
+        download("events_" + rec.sha256.slice(0, 12) + ".json", JSON.stringify(doc, null, 1)); } catch (e) { fail(e); }
+    });
+    kids.push(el("div", { class: "spacer" }), el("div", { class: "card" }, [el("h2", { i18n: "sound.events" }),
+      rows.length ? table([{ key: "sound.tool", id: "tool" }, { key: "sound.event", id: "event" }, { key: "sound.sensor", id: "sensor" },
+        { key: "sound.value", id: "value", num: true }, { key: "sound.sigma_col", id: "sigma", num: true }], rows) : el("p", { class: "small muted", i18n: "sound.none" }),
+      el("div", { class: "pair" }, [field("sound.flash_time", flashT, "sound.flash_note"), field("sound.flash_sigma", flashS)]),
+      el("div", { class: "btn-row" }, [fbBtn, dl, el("button", { class: "btn btn-ghost", type: "button", i18n: "sound.clear", onclick: () => { A.items[rec.id] = []; drawSound(out); } })]),
+      el("p", { class: "small muted", i18n: "sound.record_note" })]));
+    // synchronisation
+    if (A.recs.length > 1) {
+      const opts = A.recs.map((x) => [x.id, x.name]);
+      const selA = el("select", { class: "input", "aria-label": t("sound.sync_a") }, opts.map(([v, n]) => el("option", { value: v, text: n })));
+      const selB = el("select", { class: "input", "aria-label": t("sound.sync_b") }, opts.map(([v, n]) => el("option", { value: v, text: n })));
+      selA.value = A.sync.a || A.recs[0].id; selB.value = A.sync.b || A.recs[1].id;
+      const lag = el("input", { type: "text", class: "input", value: A.sync.lag || "10", "aria-label": t("sound.max_lag") });
+      const ws = el("input", { type: "text", class: "input", value: A.sync.ws || "", "aria-label": t("sound.sync_from") });
+      const we = el("input", { type: "text", class: "input", value: A.sync.we || "", "aria-label": t("sound.sync_to") });
+      const go = el("button", { class: "btn", type: "button", i18n: "sound.find_offset" });
+      const res = el("div", {});
+      const showRes = () => {
+        const r = A.sync.result;
+        if (!r) return;
+        res.replaceChildren(el("dl", { class: "small" }, [el("dt", { i18n: "sound.offset" }), el("dd", { text: r.offset_s + " s" }),
+          el("dt", { i18n: "sound.sigma_col" }), el("dd", { text: r.sigma_s + " s" }),
+          el("dt", { i18n: "sound.parts" }), el("dd", { class: "break", text: r.part_offsets_s.join(", ") })]),
+          r.ambiguous ? el("p", { class: "err-text", i18n: "sound.ambiguous" }) : el("p", { class: "small muted", i18n: "sound.offset_note" }),
+          el("div", { class: "btn-row" }, [el("button", { class: "btn", type: "button", i18n: "sound.download_sync",
+            onclick: () => download("sync_" + r.media_a.slice(0, 8) + "_" + r.media_b.slice(0, 8) + ".json", JSON.stringify(r.file, null, 1)) })]));
+      };
+      go.addEventListener("click", async () => {
+        A.sync = { a: selA.value, b: selB.value, lag: lag.value, ws: ws.value, we: we.value };
+        if (selA.value === selB.value) { toast(t("sound.same")); return; }
+        go.disabled = true;
+        const ra = A.recs.find((x) => x.id === selA.value), rb = A.recs.find((x) => x.id === selB.value);
+        try { A.sync.result = await api("POST", "audio/sync", { id_a: selA.value, id_b: selB.value, max_lag_s: lag.value, start_s: ws.value || null, end_s: we.value || null,
+          clock_a: ra.sensor, clock_b: rb.sensor }); showRes(); }
+        catch (e) { fail(e); } finally { go.disabled = false; }
+      });
+      kids.push(el("div", { class: "spacer" }), el("div", { class: "card" }, [el("h2", { i18n: "sound.sync" }), el("p", { class: "small muted", i18n: "sound.sync_note" }),
+        el("div", { class: "pair" }, [field("sound.sync_a", selA), field("sound.sync_b", selB), field("sound.max_lag", lag), field("sound.sync_from", ws, "sound.sync_window"), field("sound.sync_to", we)]),
+        el("div", { class: "btn-row" }, [go]), res]));
+      showRes();
+    }
+    out.replaceChildren(...kids);
   }
 
   // ------------------------------------------------------------------ cases (read-only)

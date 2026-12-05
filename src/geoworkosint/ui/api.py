@@ -355,11 +355,12 @@ class Media:
     measurements are downloaded as a file and recorded with ``media.measure.record_measurement_file``."""
 
     MAX_BYTES = 500 * 1024 * 1024
-    MAX_OPEN = 4
+    MAX_OPEN = 8
 
     def __init__(self) -> None:
         self._open: dict[str, dict] = {}
         self._frames: dict[tuple[str, int], bytes] = {}
+        self._tracks: dict[tuple[str, int], Any] = {}
         self._lock = threading.Lock()
 
     def open(self, body: dict) -> dict:
@@ -375,13 +376,22 @@ class Media:
         if path.stat().st_size > self.MAX_BYTES:
             raise ApiError("file_too_large", "the file is larger than 500 MB")
         data = path.read_bytes()
+        from ..media.audio import audio_info
         try:
             index = frame_index(data, path.name)
         except MediaError as exc:
-            raise ApiError(exc.code, str(exc)) from None
+            if exc.code != "no_video":
+                raise ApiError(exc.code, str(exc)) from None
+            index = {"frames": [], "width": None, "height": None, "frame_rate": None}
+        try:
+            audio = audio_info(data, path.name)["streams"]
+        except MediaError as exc:
+            if not index["frames"]:
+                raise ApiError(exc.code, str(exc)) from None
+            audio = []
         sha = hashlib.sha256(data).hexdigest()
         info = {"name": path.name, "sha256": sha, "size": len(data), "frames": len(index["frames"]), "width": index["width"],
-                "height": index["height"], "frame_rate": index.get("frame_rate"),
+                "height": index["height"], "frame_rate": index.get("frame_rate"), "audio": audio,
                 "times": [f["time_s"] for f in index["frames"][:20_000]], "keys": [i for i, f in enumerate(index["frames"][:20_000]) if f["key"]]}
         with self._lock:
             for key, other in self._open.items():
@@ -391,6 +401,7 @@ class Media:
                 old = next(iter(self._open))
                 self._open.pop(old)
                 self._frames = {k: v for k, v in self._frames.items() if k[0] != old}
+                self._tracks = {k: v for k, v in self._tracks.items() if k[0] != old}
             key = secrets.token_urlsafe(12)
             self._open[key] = {"data": data, "info": info}
         return {"id": key, **info}
@@ -422,6 +433,110 @@ class Media:
         if item is None:
             raise ApiError("media_unknown", "that file is no longer open", 404)
         return item["info"]
+
+    def track(self, key: str, rate: int = 16000):
+        """The decoded sound of an open file (cached), on the file's own clock."""
+        from ..media.audio import audio_track
+        from ..media.frames import MediaError
+        with self._lock:
+            item = self._open.get(key)
+            cached = self._tracks.get((key, rate))
+        if item is None:
+            raise ApiError("media_unknown", "that file is no longer open", 404)
+        if cached is not None:
+            return cached
+        if not item["info"].get("audio"):
+            raise ApiError("no_audio", "the file has no sound")
+        try:
+            tr = audio_track(item["data"], item["info"]["name"], rate=rate)
+        except MediaError as exc:
+            raise ApiError(exc.code, str(exc)) from None
+        with self._lock:
+            self._tracks[(key, rate)] = tr
+        return tr
+
+
+def _body_num(body: dict, key: str, default=None, lo=None, hi=None):
+    v = body.get(key, default)
+    if v is None or v == "":
+        return default
+    try:
+        x = float(Decimal(str(v)))
+    except (InvalidOperation, ValueError):
+        raise ApiError("not_a_number", f"{key} is not a number") from None
+    if (lo is not None and x < lo) or (hi is not None and x > hi):
+        raise ApiError("value_range", f"{key} is out of range")
+    return x
+
+
+def audio_view(body: dict, media: Media) -> dict:
+    """Waveform, spectrogram and proposed onsets of an open file, for a time span on its clock."""
+    from ..media.audio import detect_onsets, envelope, spectrogram
+    tr = media.track(str(body.get("id", "")))
+    start = _body_num(body, "start_s", tr.t0)
+    end = _body_num(body, "end_s", tr.t0 + tr.duration)
+    start, end = max(tr.t0, start), min(tr.t0 + tr.duration, end)
+    if end - start < 0.01:
+        raise ApiError("window_short", "the span is too short")
+    env = envelope(tr, int(_body_num(body, "bins", 1600, 50, 5000)), start, end)
+    sp = spectrogram(tr, 512, start_s=start, end_s=end, max_frames=600)
+    keep = sp["freq_hz"] <= _body_num(body, "fmax", 4000, 100, tr.rate / 2)
+    db = sp["db"][:, keep]
+    lo = float(np.median(db)) + 6.0                         # the typical background, plus a margin, is left clear
+    norm = np.clip((db - lo) / 50.0, 0, 1)                  # 50 dB of range above it
+    onsets = detect_onsets(tr, start_s=start, end_s=end, ratio=_body_num(body, "ratio", 10, 2, 1000))
+    r6 = lambda a: [round(float(x), 6) for x in a]          # noqa: E731
+    return {"t0": round(tr.t0, 6), "duration": round(tr.duration, 6), "rate": tr.rate, "start_s": round(start, 6), "end_s": round(end, 6),
+            "envelope": {"time_s": r6(env["time_s"]), "min": r6(env["min"]), "max": r6(env["max"])},
+            "spectrogram": {"time_s": r6(sp["time_s"]), "freq_hz": r6(sp["freq_hz"][keep]), "rows": int(keep.sum()), "cols": int(db.shape[0]),
+                            "values": [round(float(x), 4) for x in norm.T.ravel()]},
+            "onsets": [{"time_s": round(o["time_s"], 6), "strength": round(o["strength"], 1), "sigma_s": round(o["sigma_s"], 6)} for o in onsets[:500]]}
+
+
+def audio_event(body: dict) -> dict:
+    from ..media.audio import run_event
+    from ..media.frames import MediaError
+    try:
+        return {"observation": run_event(body.get("item") or {})}
+    except MediaError as exc:
+        raise ApiError(exc.code, str(exc)) from None
+
+
+def audio_file(body: dict, media: Media) -> dict:
+    from ..media.audio import event_file
+    from ..media.frames import MediaError
+    info = media.describe(str(body.get("id", "")))
+    items = body.get("items")
+    if not isinstance(items, list) or not items:
+        raise ApiError("items_missing", "nothing has been marked")
+    try:
+        return event_file({"file": info["name"], "sha256": info["sha256"]}, {"rate": 16000, "stream": 0}, items)
+    except MediaError as exc:
+        raise ApiError(exc.code, str(exc)) from None
+
+
+def audio_sync(body: dict, media: Media) -> dict:
+    """Cross-correlate two open recordings; the offset is clock b's reading minus clock a's."""
+    from ..media.frames import MediaError
+    from ..media.sync import cross_correlate, offset_observation
+    a, b = media.track(str(body.get("id_a", ""))), media.track(str(body.get("id_b", "")))
+    window = None
+    if body.get("start_s") not in (None, "") or body.get("end_s") not in (None, ""):
+        window = (_body_num(body, "start_s", a.t0), _body_num(body, "end_s", a.t0 + a.duration))
+    try:
+        res = cross_correlate(a, b, max_lag_s=_body_num(body, "max_lag_s", 10, 0.01, 600), window=window)
+        ob = offset_observation(str(body.get("clock_a") or "A"), str(body.get("clock_b") or "B"), res["offset_s"], max(res["sigma_s"], 1e-4))
+    except MediaError as exc:
+        raise ApiError(exc.code, str(exc)) from None
+    from ..media.sync import sync_file
+    ia, ib = media.describe(str(body.get("id_a"))), media.describe(str(body.get("id_b")))
+    settings = {"rate": 16000, "max_lag_s": str(_body_num(body, "max_lag_s", 10)),
+                "start_s": None if window is None else str(window[0]), "end_s": None if window is None else str(window[1])}
+    doc = sync_file({"file": ia["name"], "sha256": ia["sha256"]}, {"file": ib["name"], "sha256": ib["sha256"]}, settings, res, ob)
+    return {"file": doc, "offset_s": round(res["offset_s"], 6), "sigma_s": round(res["sigma_s"], 6), "ambiguous": res["ambiguous"],
+            "peak_ratio": round(res["second_peak"] / res["peak"], 4) if res["peak"] else None, "plain_peak_ratio": round(res["plain_peak_ratio"], 4),
+            "part_offsets_s": [round(v, 6) for v in res["part_offsets_s"]], "observation": ob,
+            "media_a": media.describe(str(body.get("id_a")))["sha256"], "media_b": media.describe(str(body.get("id_b")))["sha256"]}
 
 
 def _lens(body: dict | None, width: int | None = None, height: int | None = None):

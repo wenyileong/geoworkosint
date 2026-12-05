@@ -44,6 +44,11 @@ Pixel, focal length, up-direction and reference-length uncertainties are propaga
 
 T-MEDIA-001: frame index and frame-accurate extraction of synthetic video, stills as one-frame media, frames recorded as derivatives. T-SAFE-001: previews blurred by default and revealing logged as a view. T-MEDIA-002: each tool against geometry worked by hand, uncertainty propagation against a direct calculation, refusals. T-MEDIA-003: measurement sets recorded against frames; downloaded files recomputed and an edited file refused. T-UI-006: the measuring page blurs by default, measures by clicking and downloads a file. T-EXIT-001: images drawn from a hidden truth, measured from their pixels, located by M1, M2 and M3 together.
 
+## Sound and synchronisation (Phase 6)
+
+Sound is decoded by ffmpeg in an isolated worker at a stated rate, mono, keeping the file's timestamps, so that the first sample is at the sound stream's start time and onset times agree with frame times (one finding: trimming without kept timestamps put segment times off by the stream's start delay). Onsets are proposed where the energy of the last 2 ms exceeds ten times that of the previous 250 ms, with an uncertainty of at least 1 ms, and confirmed by the investigator. Offsets between recordings come from PHAT-weighted cross-correlation over a chosen span; the uncertainty is the scatter of offsets over eight parts of the span divided by the square root of their number, and a second peak above 0.6 of the first (weighted) or 0.8 (plain) is reported as ambiguous. Event and synchronisation files from the interface are recorded only if their observations recompute identically; synchronisations are cross-correlated again on the case's own copies. Evidence: T-AUDIO-001, T-AUDIO-002, T-SYNC-001, T-SYNC-002, T-UI-007.
+
 ## Change history
 
 - 2026-12-05: Created with Phase 5 (version 0.7.0).
+- 2026-12-05: Sound view, event marking and synchronisation added (Phase 6, version 0.8.0).

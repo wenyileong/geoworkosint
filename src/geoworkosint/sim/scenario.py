@@ -255,8 +255,51 @@ def terrain(seed: int, params: dict | None = None) -> Scenario:
     return Scenario("terrain", TerrainModule.version, seed, p, truth, noise, obs, module_params)
 
 
+ACOUSTIC_DEFAULTS = {"region": {"lat_deg": "3.139", "lon_deg": "101.6869", "half_width_m": "3000"}, "sensors": 5, "events": 2,
+                     "onset_sigma_s": "0.005", "sync_sigma_s": "0.003", "position_sigma_m": "3", "temperature_sigma_c": "2",
+                     "outlier_probability": "0", "outlier_range_s": "60", "sync_reference": "no", "flash_sensors": 0,
+                     "flash_sigma_s": "0.02", "sync_error_s": "0", "stated_outlier_probability": None}
+
+
+def acoustic(seed: int, params: dict | None = None) -> Scenario:
+    """A hidden sound source, recorders 300 m to 2.5 km from it on unsynchronised clocks, and their arrival
+    times, synchronisation readings, a temperature and (optionally) flash-to-bang delays, drawn by M4's
+    ``simulate``. ``sync_error_s`` injects an error into one synchronisation reading beyond its stated
+    uncertainty; ``stated_outlier_probability`` is what the analysis is told (default: the true one)."""
+    from ..geo import LocalFrame
+    from ..modules.m4_acoustic import AcousticModule
+    p = {**ACOUSTIC_DEFAULTS, **(params or {})}
+    rng = _rng("acoustic", seed)
+    reg = p["region"]
+    centre = GeoPoint(float(Decimal(reg["lat_deg"])), float(Decimal(reg["lon_deg"])))
+    half = float(Decimal(reg["half_width_m"]))
+    frame = LocalFrame(centre)
+    e0, n0 = rng.uniform(-0.6 * half, 0.6 * half, 2)
+    lat, lon, _ = frame.to_geodetic(e0, n0, 0.0)
+    hidden = GeoPoint(float(lat), float(lon))
+    sensors = []
+    for k in range(int(p["sensors"])):
+        r, a = rng.uniform(300, 2500), rng.uniform(0, 2 * np.pi) if k == 0 else (2 * np.pi * k / int(p["sensors"]) + rng.uniform(-0.5, 0.5))
+        la, lo, _ = frame.to_geodetic(e0 + r * np.sin(a), n0 + r * np.cos(a), 0.0)
+        sensors.append({"sensor_id": f"S{k + 1}", "lat_deg": _d(float(la), 9), "lon_deg": _d(float(lo), 9)})
+    truth = {"unknown": {k: v for k, v in hidden.to_record().items() if k != "h_m"}, "sensors": sensors, "events": int(p["events"]),
+             "temperature_c": _d(float(rng.uniform(0, 35)), 3),
+             "region": {**{k: v for k, v in centre.to_record().items() if k != "h_m"}, "half_width_m": _d(half, 3)}}
+    if p["sync_reference"] == "yes":
+        la, lo, _ = frame.to_geodetic(e0 + rng.uniform(3000, 6000), n0 + rng.uniform(-3000, 3000), 0.0)
+        truth["sync_reference"] = {"lat_deg": _d(float(la), 9), "lon_deg": _d(float(lo), 9)}
+    if int(p["flash_sensors"]):
+        truth["flash_sensors"] = [s["sensor_id"] for s in sensors[: int(p["flash_sensors"])]]
+    noise = {k: p[k] for k in ("position_sigma_m", "onset_sigma_s", "sync_sigma_s", "temperature_sigma_c", "flash_sigma_s",
+                                "outlier_probability", "outlier_range_s", "sync_error_s")}
+    obs = AcousticModule().simulate(truth, noise, rng)
+    stated = p["stated_outlier_probability"] if p["stated_outlier_probability"] is not None else p["outlier_probability"]
+    return Scenario("acoustic", AcousticModule.version, seed, p, truth, noise, obs,
+                    {"M4_acoustic": {"outlier_probability": stated, "outlier_range_s": p["outlier_range_s"]}})
+
+
 GENERATORS: dict[str, Callable[[int, dict | None], Scenario]] = {"geometry": geometry, "combined": combined, "solar": solar,
-                                                                  "terrain": terrain}
+                                                                  "terrain": terrain, "acoustic": acoustic}
 
 
 def generate(generator: str, seed: int, params: dict | None = None) -> Scenario:

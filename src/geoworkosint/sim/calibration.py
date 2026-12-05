@@ -197,6 +197,11 @@ def scenario_constraints(sc: Scenario):
     solar_obs = [o for o in sc.observations if o["kind"] in ("event_time", "shadow_azimuth", "shadow_length")]
     if solar_obs:
         out.append(Constraint(SolarModule(), solar_obs, sc.module_params.get("M2_solar", {}), "M2_solar"))
+    acoustic_kinds = ("acoustic_onset", "clock_offset", "air_temperature", "flash_to_bang")
+    if any(o["kind"] in acoustic_kinds for o in sc.observations):
+        from ..modules.m4_acoustic import AcousticModule
+        out.append(Constraint(AcousticModule(), [o for o in sc.observations if o["kind"] in acoustic_kinds + ("position",)],
+                              sc.module_params.get("M4_acoustic", {}), "M4_acoustic"))
     terrain_obs = [o for o in sc.observations if o["kind"] == "elevation_angle"]
     if terrain_obs:
         from ..modules.m3_terrain import TerrainModule

@@ -1,0 +1,923 @@
+{
+ "application_version": "0.8.0",
+ "engine_version": "1.0.0",
+ "libraries": {
+  "geographiclib": "2.1",
+  "pyproj": "3.8.0",
+  "numpy": "2.5.3"
+ },
+ "first_seed": 9000,
+ "cases": {
+  "m4_default": {
+   "generator": "acoustic",
+   "params": {},
+   "runs": 200,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 107,
+     "share": 0.535,
+     "band": [
+      0.3939,
+      0.6061
+     ]
+    },
+    "0.95": {
+     "contained": 193,
+     "share": 0.965,
+     "band": [
+      0.9038,
+      0.9962
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0667,
+   "ks_critical_1pct": 0.1153,
+   "median_error_m": 2.81,
+   "seconds": 653.5
+  },
+  "m4_injected_sync_error_0.2s": {
+   "generator": "acoustic",
+   "params": {
+    "sync_error_s": "0.2",
+    "stated_outlier_probability": "0.05"
+   },
+   "runs": 200,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 101,
+     "share": 0.505,
+     "band": [
+      0.3939,
+      0.6061
+     ]
+    },
+    "0.95": {
+     "contained": 187,
+     "share": 0.935,
+     "band": [
+      0.9038,
+      0.9962
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0441,
+   "ks_critical_1pct": 0.1153,
+   "median_error_m": 4.4,
+   "seconds": 843.3
+  },
+  "m4_gross_readings": {
+   "generator": "acoustic",
+   "params": {
+    "outlier_probability": "0.05"
+   },
+   "runs": 100,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 51,
+     "share": 0.51,
+     "band": [
+      0.35,
+      0.65
+     ]
+    },
+    "0.95": {
+     "contained": 97,
+     "share": 0.97,
+     "band": [
+      0.8846,
+      1.0
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0567,
+   "ks_critical_1pct": 0.163,
+   "median_error_m": 2.97,
+   "seconds": 397.6
+  },
+  "m4_three_recorders_reference_and_flash": {
+   "generator": "acoustic",
+   "params": {
+    "sensors": 3,
+    "sync_reference": "yes",
+    "flash_sensors": 2
+   },
+   "runs": 100,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 52,
+     "share": 0.52,
+     "band": [
+      0.35,
+      0.65
+     ]
+    },
+    "0.95": {
+     "contained": 95,
+     "share": 0.95,
+     "band": [
+      0.8846,
+      1.0
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0621,
+   "ks_critical_1pct": 0.163,
+   "median_error_m": 5.67,
+   "seconds": 133.8
+  }
+ },
+ "end_to_end": {
+  "sync_error_0.0s": {
+   "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20
+   ],
+   "runs": [
+    {
+     "seed": 1,
+     "truth_level": 0.4857,
+     "map_error_m": 3.44,
+     "areas_m2": {
+      "0.5": "39",
+      "0.95": "165"
+     },
+     "none_wrong_probability": "0.999777",
+     "most_suspect": {
+      "kind": "flash_to_bang",
+      "clock_b": null,
+      "probability": "0.000062"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.2
+    },
+    {
+     "seed": 2,
+     "truth_level": 0.2735,
+     "map_error_m": 1.78,
+     "areas_m2": {
+      "0.5": "51",
+      "0.95": "223"
+     },
+     "none_wrong_probability": "0.999677",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "0.000107"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.3
+    },
+    {
+     "seed": 3,
+     "truth_level": 0.1973,
+     "map_error_m": 1.62,
+     "areas_m2": {
+      "0.5": "49",
+      "0.95": "206"
+     },
+     "none_wrong_probability": "0.999737",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "0.000077"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.2
+    },
+    {
+     "seed": 4,
+     "truth_level": 0.0781,
+     "map_error_m": 2.14,
+     "areas_m2": {
+      "0.5": "36",
+      "0.95": "157"
+     },
+     "none_wrong_probability": "0.999776",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "0.000055"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.2
+    },
+    {
+     "seed": 5,
+     "truth_level": 0.9468,
+     "map_error_m": 11.9,
+     "areas_m2": {
+      "0.5": "64",
+      "0.95": "270"
+     },
+     "none_wrong_probability": "0.999758",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "0.00006"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.5
+    },
+    {
+     "seed": 6,
+     "truth_level": 0.7179,
+     "map_error_m": 3.8,
+     "areas_m2": {
+      "0.5": "64",
+      "0.95": "270"
+     },
+     "none_wrong_probability": "0.999756",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "0.00007"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.5
+    },
+    {
+     "seed": 7,
+     "truth_level": 0.199,
+     "map_error_m": 2.36,
+     "areas_m2": {
+      "0.5": "47",
+      "0.95": "204"
+     },
+     "none_wrong_probability": "0.999767",
+     "most_suspect": {
+      "kind": "flash_to_bang",
+      "clock_b": null,
+      "probability": "0.00006"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.1
+    },
+    {
+     "seed": 8,
+     "truth_level": 0.7782,
+     "map_error_m": 5.74,
+     "areas_m2": {
+      "0.5": "49",
+      "0.95": "208"
+     },
+     "none_wrong_probability": "0.999739",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "0.000073"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.9
+    },
+    {
+     "seed": 9,
+     "truth_level": 0.0302,
+     "map_error_m": 0.47,
+     "areas_m2": {
+      "0.5": "49",
+      "0.95": "210"
+     },
+     "none_wrong_probability": "0.999791",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "0.000051"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.0
+    },
+    {
+     "seed": 10,
+     "truth_level": 0.5315,
+     "map_error_m": 4.75,
+     "areas_m2": {
+      "0.5": "45",
+      "0.95": "189"
+     },
+     "none_wrong_probability": "0.999785",
+     "most_suspect": {
+      "kind": "flash_to_bang",
+      "clock_b": null,
+      "probability": "0.000057"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.2
+    },
+    {
+     "seed": 11,
+     "truth_level": 0.7798,
+     "map_error_m": 4.97,
+     "areas_m2": {
+      "0.5": "62",
+      "0.95": "270"
+     },
+     "none_wrong_probability": "0.999757",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "0.000056"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.8
+    },
+    {
+     "seed": 12,
+     "truth_level": 0.5685,
+     "map_error_m": 4.24,
+     "areas_m2": {
+      "0.5": "54",
+      "0.95": "232"
+     },
+     "none_wrong_probability": "0.999775",
+     "most_suspect": {
+      "kind": "flash_to_bang",
+      "clock_b": null,
+      "probability": "0.00005"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.6
+    },
+    {
+     "seed": 13,
+     "truth_level": 0.5392,
+     "map_error_m": 4.72,
+     "areas_m2": {
+      "0.5": "64",
+      "0.95": "275"
+     },
+     "none_wrong_probability": "0.99977",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "0.00005"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.7
+    },
+    {
+     "seed": 14,
+     "truth_level": 0.7373,
+     "map_error_m": 6.41,
+     "areas_m2": {
+      "0.5": "71",
+      "0.95": "303"
+     },
+     "none_wrong_probability": "0.999771",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "0.000052"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.4
+    },
+    {
+     "seed": 15,
+     "truth_level": 0.276,
+     "map_error_m": 2.86,
+     "areas_m2": {
+      "0.5": "56",
+      "0.95": "238"
+     },
+     "none_wrong_probability": "0.999754",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "0.000065"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.6
+    },
+    {
+     "seed": 16,
+     "truth_level": 0.4597,
+     "map_error_m": 3.62,
+     "areas_m2": {
+      "0.5": "45",
+      "0.95": "187"
+     },
+     "none_wrong_probability": "0.99975",
+     "most_suspect": {
+      "kind": "flash_to_bang",
+      "clock_b": null,
+      "probability": "0.000087"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.5
+    },
+    {
+     "seed": 17,
+     "truth_level": 0.5759,
+     "map_error_m": 5.59,
+     "areas_m2": {
+      "0.5": "56",
+      "0.95": "240"
+     },
+     "none_wrong_probability": "0.999694",
+     "most_suspect": {
+      "kind": "flash_to_bang",
+      "clock_b": null,
+      "probability": "0.000094"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.7
+    },
+    {
+     "seed": 18,
+     "truth_level": 0.9443,
+     "map_error_m": 10.56,
+     "areas_m2": {
+      "0.5": "67",
+      "0.95": "285"
+     },
+     "none_wrong_probability": "0.999742",
+     "most_suspect": {
+      "kind": "flash_to_bang",
+      "clock_b": null,
+      "probability": "0.000069"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.7
+    },
+    {
+     "seed": 19,
+     "truth_level": 0.0845,
+     "map_error_m": 1.61,
+     "areas_m2": {
+      "0.5": "51",
+      "0.95": "219"
+     },
+     "none_wrong_probability": "0.999764",
+     "most_suspect": {
+      "kind": "flash_to_bang",
+      "clock_b": null,
+      "probability": "0.000061"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.0
+    },
+    {
+     "seed": 20,
+     "truth_level": 0.335,
+     "map_error_m": 2.73,
+     "areas_m2": {
+      "0.5": "39",
+      "0.95": "161"
+     },
+     "none_wrong_probability": "0.999751",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V3",
+      "probability": "0.000067"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.4
+    }
+   ],
+   "inside_50": 10,
+   "inside_95": 20,
+   "flagged_runs": 0,
+   "verifier_pass": 20,
+   "injected_error_identified": null,
+   "median_error_m": 3.71
+  },
+  "sync_error_0.25s": {
+   "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20
+   ],
+   "runs": [
+    {
+     "seed": 1,
+     "truth_level": 0.3808,
+     "map_error_m": 3.44,
+     "areas_m2": {
+      "0.5": "82",
+      "0.95": "461"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.6
+    },
+    {
+     "seed": 2,
+     "truth_level": 0.2806,
+     "map_error_m": 3.78,
+     "areas_m2": {
+      "0.5": "64",
+      "0.95": "296"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.0
+    },
+    {
+     "seed": 3,
+     "truth_level": 0.2997,
+     "map_error_m": 3.1,
+     "areas_m2": {
+      "0.5": "75",
+      "0.95": "566"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.5
+    },
+    {
+     "seed": 4,
+     "truth_level": 0.0868,
+     "map_error_m": 2.8,
+     "areas_m2": {
+      "0.5": "51",
+      "0.95": "330"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.6
+    },
+    {
+     "seed": 5,
+     "truth_level": 0.8676,
+     "map_error_m": 14.28,
+     "areas_m2": {
+      "0.5": "84",
+      "0.95": "627"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.9
+    },
+    {
+     "seed": 6,
+     "truth_level": 0.5214,
+     "map_error_m": 3.8,
+     "areas_m2": {
+      "0.5": "137",
+      "0.95": "742"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.2
+    },
+    {
+     "seed": 7,
+     "truth_level": 0.1693,
+     "map_error_m": 2.36,
+     "areas_m2": {
+      "0.5": "75",
+      "0.95": "498"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.8
+    },
+    {
+     "seed": 8,
+     "truth_level": 0.4371,
+     "map_error_m": 5.55,
+     "areas_m2": {
+      "0.5": "124",
+      "0.95": "700"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.1
+    },
+    {
+     "seed": 9,
+     "truth_level": 0.046,
+     "map_error_m": 1.6,
+     "areas_m2": {
+      "0.5": "64",
+      "0.95": "275"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.8
+    },
+    {
+     "seed": 10,
+     "truth_level": 0.2498,
+     "map_error_m": 4.75,
+     "areas_m2": {
+      "0.5": "58",
+      "0.95": "247"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.0
+    },
+    {
+     "seed": 11,
+     "truth_level": 0.4421,
+     "map_error_m": 4.64,
+     "areas_m2": {
+      "0.5": "127",
+      "0.95": "725"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.8
+    },
+    {
+     "seed": 12,
+     "truth_level": 0.2935,
+     "map_error_m": 4.24,
+     "areas_m2": {
+      "0.5": "146",
+      "0.95": "757"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.7
+    },
+    {
+     "seed": 13,
+     "truth_level": 0.5163,
+     "map_error_m": 4.72,
+     "areas_m2": {
+      "0.5": "75",
+      "0.95": "339"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.8
+    },
+    {
+     "seed": 14,
+     "truth_level": 0.73,
+     "map_error_m": 6.41,
+     "areas_m2": {
+      "0.5": "77",
+      "0.95": "341"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.0
+    },
+    {
+     "seed": 15,
+     "truth_level": 0.0789,
+     "map_error_m": 0.88,
+     "areas_m2": {
+      "0.5": "79",
+      "0.95": "612"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.8
+    },
+    {
+     "seed": 16,
+     "truth_level": 0.3666,
+     "map_error_m": 4.43,
+     "areas_m2": {
+      "0.5": "56",
+      "0.95": "245"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 7.2
+    },
+    {
+     "seed": 17,
+     "truth_level": 0.6261,
+     "map_error_m": 75.64,
+     "areas_m2": {
+      "0.5": "172",
+      "0.95": "755"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V4",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 7.0
+    },
+    {
+     "seed": 18,
+     "truth_level": 0.9355,
+     "map_error_m": 10.56,
+     "areas_m2": {
+      "0.5": "82",
+      "0.95": "365"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 5.8
+    },
+    {
+     "seed": 19,
+     "truth_level": 0.138,
+     "map_error_m": 2.02,
+     "areas_m2": {
+      "0.5": "71",
+      "0.95": "307"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 6.1
+    },
+    {
+     "seed": 20,
+     "truth_level": 0.0217,
+     "map_error_m": 1.52,
+     "areas_m2": {
+      "0.5": "234",
+      "0.95": "1103"
+     },
+     "none_wrong_probability": "0",
+     "most_suspect": {
+      "kind": "clock_offset",
+      "clock_b": "V2",
+      "probability": "1"
+     },
+     "flags": [],
+     "verifier": "PASS",
+     "seconds": 7.2
+    }
+   ],
+   "inside_50": 14,
+   "inside_95": 20,
+   "flagged_runs": 0,
+   "verifier_pass": 20,
+   "injected_error_identified": 19,
+   "median_error_m": 4.02
+  }
+ }
+}

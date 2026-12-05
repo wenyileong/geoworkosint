@@ -74,10 +74,15 @@ UI-05,interface,4,Implemented,Scenario workbench on the inference engine with pr
 MEDIA-01,media,5,Implemented,Frame index from ffprobe and frame-accurate extraction by ffmpeg in isolated workers with frames stored as derivatives
 MEDIA-02,media,5,Implemented,Pinhole measuring tools (bearing skyline point segment azimuth length ratio) with uncertainty propagated to observations
 MEDIA-03,media,5,Implemented,Measurement sets stored as derivatives of frames with downloaded files recomputed from their items when recorded
-MEDIA-04,interface,5,Implemented,Read-only measuring page with blurred pictures click-to-measure and measurement file download
+MEDIA-07,interface,5,Implemented,Read-only measuring page with blurred pictures click-to-measure and measurement file download
 MEDIA-06,media,5,Implemented,Previews blurred by default and never stored as evidence
 MOD-04,analysis,5,Implemented,M2 solar module: shadow azimuth and length against the Sun's position with the capture time integrated out and simulate()
 MOD-05,analysis,5,Implemented,M3 terrain module: skyline elevation angles against horizon profiles of an elevation model with a common offset and the heading integrated out and simulate()
 GEODATA-06,geodata,5,Implemented,Elevation models resampled onto a local grid by the isolated worker and horizon profiles with curvature and refraction
 SIM-03,simulation,5,Implemented,Synthetic landscapes solar scenarios basemaps and an end-to-end case drawn from a hidden truth
 INFER-07,inference,5,Implemented,Summary of a model run written from the ledger and stored as a derivative
+MEDIA-04,media,6,Implemented,Audio view: sound decoded on the media clock in isolated workers with waveform spectrogram proposed onsets and event marking with timing uncertainty
+MEDIA-05,media,6,Implemented,Multi-recording synchronisation: manual offsets and PHAT cross-correlation with uncertainty from scatter and ambiguity warnings recorded as observations
+MEDIA-08,interface,6,Implemented,Read-only Sound page: waveform and spectrogram with click-to-mark events and synchronisation with file downloads
+MOD-06,analysis,6,Implemented,M4 acoustic module: arrival-time differences and flash-to-bang ranges with temperature-dependent sound speed clock offsets and recorder positions integrated out and at most one gross reading
+SIM-04,simulation,6,Implemented,Acoustic scenarios with unsynchronised recorders injected synchronisation errors and an end-to-end multi-video case
