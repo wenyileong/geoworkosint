@@ -12,8 +12,9 @@ quantities measured. Outputs are observation drafts (record parts) with decimal 
 Tools:
 
 * ``column_bearing``: horizontal angle of a pixel from the optical axis (a bearing in image axes, for M1).
-* ``skyline_point``: horizontal and vertical angles of a skyline pixel for a level camera of stated pitch
-  (an elevation angle for M3).
+* ``skyline_point``: horizontal and vertical angles of a skyline pixel for a camera of stated pitch and no
+  roll (an elevation angle for M3). The pitch uncertainty is shared by every point of the skyline, so it is
+  recorded with the point (``pitch_sigma_deg``) rather than added to the point's own uncertainty.
 * ``segment_azimuth``: direction of a segment in an overhead image whose upward direction is a stated
   azimuth (a shadow azimuth for M2).
 * ``length_ratio``: ratio of two segment lengths in the same image plane (a shadow-to-height ratio for M2).
@@ -151,12 +152,13 @@ def skyline_point(lens: Lens, x, y, sigma_px, *, pitch_deg="0", pitch_sigma_deg=
         r, u, fw = direction(px, py, f, p)
         return math.degrees(math.atan2(u, math.hypot(r, fw)))
 
-    vals, sig = [x, y, lens.focal_px, pitch], [s, s, lens.focal_sigma_px, psig]
+    vals, sig = [x, y, lens.focal_px, pitch], [s, s, lens.focal_sigma_px, 0.0]
     az, az_sd = _propagate(azimuth, vals, sig)
-    el, el_sd = _propagate(elevation, vals, sig)
+    el, el_sd = _propagate(elevation, vals, sig)   # the pitch error is shared by all points: recorded apart
     return {"kind": "elevation_angle",
             "value": {"profile_id": str(profile_id)[:100], "azimuth_deg": decimal_str(normalise_azimuth(az), 6),
-                      "azimuth_sigma_deg": decimal_str(max(az_sd, 1e-6), 6), "elevation_deg": decimal_str(el, 6)},
+                      "azimuth_sigma_deg": decimal_str(max(az_sd, 1e-6), 6), "elevation_deg": decimal_str(el, 6),
+                      "pitch_sigma_deg": decimal_str(psig, 6)},
             "units": "degree", "uncertainty": {"type": "normal", "sigma": decimal_str(max(el_sd, 1e-6), 6)},
             "reference_frame": {"angle": "image_axes", "time": "not_applicable", "datum": "WGS84"}}
 

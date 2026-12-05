@@ -80,7 +80,7 @@ def test_skyline_point_for_a_level_and_a_pitched_camera():
     # the same pixel seen by a camera pitched 3 degrees up is 3 degrees higher (at the image centre exactly)
     centre = skyline_point(LENS, 2000, 1500, "1", pitch_deg="3", pitch_sigma_deg="0.5")
     assert float(centre["value"]["elevation_deg"]) == pytest.approx(3, abs=1e-9)
-    assert float(centre["uncertainty"]["sigma"]) == pytest.approx(0.5, rel=0.02)
+    assert float(centre["value"]["pitch_sigma_deg"]) == 0.5 and float(centre["uncertainty"]["sigma"]) < 0.05
     assert errors("observation", _full(ob)) == []
 
 

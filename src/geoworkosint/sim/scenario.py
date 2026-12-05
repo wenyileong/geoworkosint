@@ -12,6 +12,7 @@ import json
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
+from functools import lru_cache
 from typing import Callable
 
 import numpy as np
@@ -194,7 +195,68 @@ def solar(seed: int, params: dict | None = None) -> Scenario:
                     {"M2_solar": {"outlier_probability": p["outlier_probability"]}})
 
 
-GENERATORS: dict[str, Callable[[int, dict | None], Scenario]] = {"geometry": geometry, "combined": combined, "solar": solar}
+TERRAIN_DEFAULTS = {"region": {"lat_deg": "3.139", "lon_deg": "101.6869", "half_width_m": "6000"}, "frame": "true_north",
+                    "points": 12, "field_of_view_deg": "70", "elevation_sigma_deg": "0.2", "pitch_sigma_deg": "0.1", "outlier_probability": "0",
+                    "eye_height_m": "1.6", "max_range_m": "15000", "dem_seed": 1, "dem_step_m": "60", "truth_step_m": "30"}
+
+
+def terrain_dem(spec: dict, step: str | None = None):
+    """The elevation grid of a terrain scenario (synthetic GeoTIFF resampled by the worker), cached."""
+    return _terrain_dem(int(spec["dem_seed"]), spec["region"]["lat_deg"], spec["region"]["lon_deg"],
+                        spec["region"]["half_width_m"], spec["max_range_m"], step or spec["dem_step_m"])
+
+
+@lru_cache(maxsize=8)
+def _terrain_dem(seed, lat, lon, half, max_range, step):
+    from ..geodata.terrain import prepare_dem
+    from .terrain import synthetic_dem
+    centre = GeoPoint(float(lat), float(lon))
+    reach = float(half) + float(max_range) + 500
+    data = _terrain_tiff(seed, lat, lon, reach)
+    return prepare_dem(data, "synthetic_dem.tif", hashlib.sha256(data).hexdigest(), centre, reach - 300, float(step))
+
+
+@lru_cache(maxsize=4)
+def _terrain_tiff(seed, lat, lon, reach):
+    from .terrain import synthetic_dem
+    return synthetic_dem(int(seed), GeoPoint(float(lat), float(lon)), float(reach) + 600, 30.0)
+
+
+def terrain(seed: int, params: dict | None = None) -> Scenario:
+    """A hidden observer in a synthetic landscape and skyline points seen from it, drawn by M3's
+    ``simulate`` on a finer elevation grid than the one used to analyse them."""
+    from ..geo import LocalFrame
+    from ..modules.m3_terrain import TerrainModule
+    p = {**TERRAIN_DEFAULTS, **(params or {})}
+    if p["frame"] not in ("true_north", "image_axes"):
+        raise ValueError("frame must be true_north or image_axes")
+    rng = _rng("terrain", seed)
+    reg = p["region"]
+    centre = GeoPoint(float(Decimal(reg["lat_deg"])), float(Decimal(reg["lon_deg"])))
+    half = float(Decimal(reg["half_width_m"]))
+    e, n = rng.uniform(-0.8 * half, 0.8 * half, 2)
+    lat, lon, _ = LocalFrame(centre).to_geodetic(e, n, 0.0)
+    hidden = GeoPoint(float(lat), float(lon))
+    heading = float(rng.uniform(0, 360))
+    fov = float(Decimal(p["field_of_view_deg"]))
+    k = int(p["points"])
+    az = [heading - fov / 2 + fov * (i + 0.5) / k for i in range(k)]
+    truth = {"unknown": {kk: v for kk, v in hidden.to_record().items() if kk != "h_m"},
+             "azimuths_deg": [_d(a % 360.0, 6) for a in az], "frame": p["frame"],
+             "region": {**{kk: v for kk, v in centre.to_record().items() if kk != "h_m"}, "half_width_m": _d(half, 3)}}
+    if p["frame"] == "image_axes":
+        truth["heading_deg"] = _d(heading, 6)
+    noise = {"elevation_sigma_deg": p["elevation_sigma_deg"], "pitch_sigma_deg": p["pitch_sigma_deg"], "eye_height_m": p["eye_height_m"],
+             "max_range_m": p["max_range_m"], "outlier_probability": p["outlier_probability"]}
+    fine = TerrainModule(terrain_dem(p, p["truth_step_m"]))
+    obs = fine.simulate(truth, noise, rng)
+    module_params = {"M3_terrain": {"eye_height_m": p["eye_height_m"], "max_range_m": p["max_range_m"],
+                                    "outlier_probability": p["outlier_probability"]}}
+    return Scenario("terrain", TerrainModule.version, seed, p, truth, noise, obs, module_params)
+
+
+GENERATORS: dict[str, Callable[[int, dict | None], Scenario]] = {"geometry": geometry, "combined": combined, "solar": solar,
+                                                                  "terrain": terrain}
 
 
 def generate(generator: str, seed: int, params: dict | None = None) -> Scenario:

@@ -178,10 +178,53 @@ def raster_sample(path):
         return {"kind": "raster_sample", "values": out}
 
 
+def raster_grid(path):
+    """Band 1 resampled (bilinearly) onto a square grid in a local east-north frame described by
+    ``grid.json`` beside the file: {lat_0, lon_0, half_width_m, step_m}. Values outside the raster or
+    with no data are NaN. Returned as base64 little-endian float32, rows from south to north."""
+    import base64
+    import numpy as np
+    from pyproj import Transformer
+    with open(os.path.join(os.path.dirname(path), "grid.json"), encoding="utf-8") as fh:
+        g = json.load(fh)
+    lat0, lon0, half, step = (float(g[k]) for k in ("lat_0", "lon_0", "half_width_m", "step_m"))
+    k = int(round(half / step))
+    if not (0 < step and 0 < k <= 2000):
+        raise Refused("bad grid")
+    axis = np.arange(-k, k + 1) * step
+    E, N = np.meshgrid(axis, axis)
+    local = Transformer.from_pipeline(
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad "
+        "+step +proj=cart +ellps=WGS84 +step +proj=topocentric +ellps=WGS84 "
+        "+lat_0=" + repr(lat0) + " +lon_0=" + repr(lon0) + " +h_0=0.0")
+    lat, lon, _ = local.transform(E.ravel(), N.ravel(), np.zeros(E.size), direction="INVERSE")
+    with _open_raster(path) as ds:
+        band = ds.read(1).astype("float64")
+        if ds.nodata is not None:
+            band[band == ds.nodata] = np.nan
+        to_r = Transformer.from_crs("EPSG:4326", ds.crs.to_wkt(), always_xy=True)
+        x, y = to_r.transform(np.asarray(lon), np.asarray(lat))
+        inv = ~ds.transform
+        col, row = inv * (np.asarray(x), np.asarray(y))
+        col, row = np.asarray(col) - 0.5, np.asarray(row) - 0.5      # pixel centres
+        c0, r0 = np.floor(col).astype(int), np.floor(row).astype(int)
+        fc, fr = col - c0, row - r0
+        h, w = band.shape
+        inside = (c0 >= 0) & (r0 >= 0) & (c0 + 1 < w) & (r0 + 1 < h)
+        out = np.full(col.shape, np.nan)
+        c0i, r0i = np.where(inside, c0, 0), np.where(inside, r0, 0)
+        v = (band[r0i, c0i] * (1 - fc) * (1 - fr) + band[r0i, c0i + 1] * fc * (1 - fr)
+             + band[r0i + 1, c0i] * (1 - fc) * fr + band[r0i + 1, c0i + 1] * fc * fr)
+        out[inside] = v[inside]
+        unit = str(ds.units[0] or "") if ds.units else ""
+    data = out.astype("<f4").tobytes()
+    return {"kind": "raster_grid", "size": 2 * k + 1, "values_b64": base64.b64encode(data).decode("ascii"), "unit_hint": unit}
+
+
 if __name__ == "__main__":
     kind, target = sys.argv[1], sys.argv[2]
     try:
-        result = {"vector": vector, "raster_info": raster_info, "raster_sample": raster_sample}[kind](target)
+        result = {"vector": vector, "raster_info": raster_info, "raster_sample": raster_sample, "raster_grid": raster_grid}[kind](target)
     except Refused as exc:
         sys.stdout.buffer.write(json.dumps({"refused": str(exc)}).encode("ascii"))
         sys.exit(3)

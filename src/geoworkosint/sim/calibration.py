@@ -200,7 +200,9 @@ def scenario_constraints(sc: Scenario):
     terrain_obs = [o for o in sc.observations if o["kind"] == "elevation_angle"]
     if terrain_obs:
         from ..modules.m3_terrain import TerrainModule
-        out.append(Constraint(TerrainModule(), terrain_obs, sc.module_params["M3_terrain"], "M3_terrain"))
+        from .scenario import terrain_dem
+        dem = terrain_dem(sc.params)
+        out.append(Constraint(TerrainModule(dem), terrain_obs, {**sc.module_params["M3_terrain"], "dem_sha256": dem.digest()}, "M3_terrain"))
     return out
 
 

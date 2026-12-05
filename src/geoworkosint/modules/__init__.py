@@ -4,7 +4,9 @@ from .base import ConstraintModule, InputError, Issue, LogLikelihoodField
 from .m0_metadata import MetadataModule
 from .m1_geometry import GeometryModule
 from .m2_solar import SolarModule
+from .m3_terrain import TerrainModule
 
-MODULES = {GeometryModule.name: GeometryModule, MetadataModule.name: MetadataModule, SolarModule.name: SolarModule}
+MODULES = {GeometryModule.name: GeometryModule, MetadataModule.name: MetadataModule, SolarModule.name: SolarModule,
+           TerrainModule.name: TerrainModule}
 
-__all__ = ["ConstraintModule", "InputError", "Issue", "LogLikelihoodField", "GeometryModule", "MetadataModule", "SolarModule", "MODULES"]
+__all__ = ["ConstraintModule", "InputError", "Issue", "LogLikelihoodField", "GeometryModule", "MetadataModule", "SolarModule", "TerrainModule", "MODULES"]
