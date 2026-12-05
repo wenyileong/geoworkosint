@@ -209,7 +209,7 @@ def _first_version_line(name: str, text: str) -> str:
             if ln.lower().startswith("mediainfolib - v"):
                 return ln.split("- v", 1)[1]
         return lines[-1]
-    if name == "ffprobe":
+    if name in ("ffprobe", "ffmpeg"):
         parts = lines[0].split()
-        return parts[2] if len(parts) > 2 and parts[0] == "ffprobe" else lines[0]
+        return parts[2] if len(parts) > 2 and parts[0] == name else lines[0]
     return lines[0]
