@@ -43,4 +43,5 @@ def c2pa_manifest(path):
 if __name__ == "__main__":
     kind, path = sys.argv[1], sys.argv[2]
     result = {"pdf": pdf, "c2pa": c2pa_manifest}[kind](path)
-    sys.stdout.write(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    # Bytes, not text: on Windows the text stream uses the console code page (see geodata/worker.py).
+    sys.stdout.buffer.write(json.dumps(result, ensure_ascii=True, sort_keys=True).encode("ascii"))

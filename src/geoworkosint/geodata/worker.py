@@ -183,6 +183,8 @@ if __name__ == "__main__":
     try:
         result = {"vector": vector, "raster_info": raster_info, "raster_sample": raster_sample}[kind](target)
     except Refused as exc:
-        sys.stdout.write(json.dumps({"refused": str(exc)}))
+        sys.stdout.buffer.write(json.dumps({"refused": str(exc)}).encode("ascii"))
         sys.exit(3)
-    sys.stdout.write(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    # Bytes, not text: on Windows the text stream uses the console code page, which would garble any
+    # non-ASCII character (a degree sign in a coordinate system's description is enough).
+    sys.stdout.buffer.write(json.dumps(result, ensure_ascii=True, sort_keys=True).encode("ascii"))

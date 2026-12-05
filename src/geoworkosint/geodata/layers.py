@@ -75,6 +75,8 @@ def run_worker(kind: str, data: bytes, name: str, extra: dict[str, bytes] | None
         doc = json.loads(res.stdout.decode("utf-8")) if res.stdout else {}
     except (UnicodeDecodeError, json.JSONDecodeError):
         doc = {}
+    if res.outcome == "ok" and isinstance(doc, dict) and not doc:
+        raise LayerError("layer_unreadable", "the reader's output could not be decoded")
     if res.outcome != "ok" or not isinstance(doc, dict) or "refused" in doc:
         reason = doc.get("refused") if isinstance(doc, dict) and doc.get("refused") else (res.stderr or b"").decode("utf-8", "replace")[-500:]
         raise LayerError("layer_unreadable", f"the reference file could not be read ({res.outcome}): {reason.strip()}")

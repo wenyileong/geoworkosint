@@ -16,6 +16,7 @@
   - The overlap between a forged tag and the bearings stayed above the conflict threshold when the stated tamper probability was high, so conflict alone missed forgeries; the posterior forgery probability of each tag catches them at every tamper probability tested.
   - A future retrieval date was reported as "not a real date", because the layer error is a kind of value error and was caught by the date parser's handler; the two checks are now separate.
   - The test that next-phase requirements need tests now uses a Phase 8 requirement; R-029 (Phase 5) names its planned test.
+  - On Windows the map-reading worker wrote its JSON through the console code page, so a degree sign in a projected coordinate system's description arrived garbled and the GeoPackage, FlatGeobuf and Shapefile imports failed (GeoJSON in WGS84 did not). Both isolated Python workers now write ASCII bytes, and an empty or undecodable result is refused as unreadable.
 
 ## 0.5.0 (Phase 3: simulator, geometry core and the local interface)
 
