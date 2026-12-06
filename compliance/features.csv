@@ -33,6 +33,8 @@ INFER-06,inference,4,Implemented,Deterministic model runs recorded in one ledger
 REASON-01,reasoning,8,Implemented,Claims map from evidence through observations constraints and model runs to claims and reviews with every node linked to ledger events
 REASON-02,reasoning,8,Implemented,Verbal confidence scale mapped to probability bands fixed per installation recorded in each case and stated in every report
 UI-07,interface,8,Implemented,Case page lists claims with their reviews draws the claims map and previews and downloads the case report read-only
+PKG-01,packaging,8,Implemented,Windows program built in CI (a folder holding GeoWorkOSINT.exe) with bundled isolated workers method cards and verifier and an end-to-end self-test
+UI-09,interface,8,Implemented,Optional native window around the same local interface (pywebview with the system web view) falling back to the browser
 REVIEW-01,review,8,Implemented,Four-eyes review workflow recorded as ledger events
 REPORT-01,reporting,8,Implemented,Report generator with reproducibility appendix
 EXPORT-01,export,8,Implemented,Export bundles containing evidence ledger extract with inclusion proofs keys anchors report and standalone verifier with standard disclosure s 90A and tribunal profiles

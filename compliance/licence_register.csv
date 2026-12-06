@@ -1,7 +1,7 @@
 component,licence_spdx,tier,usage,bundled,scope,phase_introduced,checked_on,notes
-cryptography,Apache-2.0 OR BSD-3-Clause,A,import,N,runtime,1,2026-12-05,Ed25519 signatures and hashing primitives
-jsonschema,MIT,A,import,N,runtime,0,2026-12-05,Record validation against project schemas
-rfc3161-client,Apache-2.0,A,import,N,optional:anchor,1,2026-12-05,RFC 3161 request building and token verification (Trail of Bits)
+cryptography,Apache-2.0 OR BSD-3-Clause,A,import,Y,runtime,1,2026-12-05,"Ed25519 signatures and hashing primitives; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
+jsonschema,MIT,A,import,Y,runtime,0,2026-12-05,"Record validation against project schemas; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
+rfc3161-client,Apache-2.0,A,import,Y,optional:anchor,1,2026-12-05,"RFC 3161 request building and token verification (Trail of Bits); bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
 pytest,MIT,A,import,N,test,0,2026-12-05,Test runner
 hypothesis,MPL-2.0,A,import,N,test,0,2026-12-05,Property-based testing
 rfc8785,Apache-2.0,A,import,N,test,1,2026-12-05,Test oracle for the first-party canonicaliser only
@@ -9,9 +9,9 @@ ExifTool,GPL-1.0-or-later OR Artistic-1.0-Perl,B,subprocess,N,external,2,2026-12
 MediaInfo,BSD-2-Clause,A,subprocess,N,external,2,2026-12-05,Audio and video container metadata
 FFmpeg (ffprobe),LGPL-2.1-or-later OR GPL-2.0-or-later,B,subprocess,N,external,2,2026-12-05,GPL applies if built with GPL components
 Apache Tika,Apache-2.0,A,subprocess,N,external,2,2026-12-05,Separate local server on the loopback interface only; requires Java
-pikepdf,MPL-2.0,A,import,N,optional:extract,2,2026-12-05,Open read-only; never save
-c2pa-python,MIT OR Apache-2.0,A,import,N,optional:extract,2,2026-12-05,Read and validate C2PA manifests
-warcio,Apache-2.0,A,import,N,optional:extract,2,2026-12-05,WARC capture
+pikepdf,MPL-2.0,A,import,Y,optional:extract,2,2026-12-05,"Open read-only; never save; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
+c2pa-python,MIT OR Apache-2.0,A,import,Y,optional:extract,2,2026-12-05,"Read and validate C2PA manifests; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
+warcio,Apache-2.0,A,import,Y,optional:extract,2,2026-12-05,"WARC capture; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
 yt-dlp,Unlicense,A,subprocess,N,external,2,2026-12-05,Release binaries include code under other licences
 gallery-dl,GPL-2.0-only,B,subprocess,N,external,2,2026-12-05,Not declared as a Python dependency; detected if installed
 hachoir,GPL-2.0-or-later,B,subprocess,N,planned,2,2026-12-05,Optional secondary parser
@@ -19,16 +19,18 @@ Sherloq,GPL-3.0-only,B,subprocess,N,planned,5,2026-12-05,External exploratory to
 exiv2,GPL-2.0-or-later,B,none,N,rejected,,2026-12-05,Not used; ExifTool covers the same ground
 PyMuPDF,AGPL-3.0-only,C,none,N,rejected,,2026-12-05,Not used because of AGPL terms
 pillow,MIT-CMU,A,import,N,test,2,2026-12-05,Generates synthetic test images only
-geographiclib,MIT,A,import,N,optional:geo,3,2026-12-05,Geodesic direct and inverse problems (Karney)
-pyproj,MIT,A,import,N,optional:geo,3,2026-12-05,PROJ bindings: vectorised geodesics and local topocentric frames; wheels bundle PROJ (MIT)
-numpy,BSD-3-Clause,A,import,N,optional:geo,3,2026-12-05,Arrays for likelihood grids
-pyogrio,MIT,A,import,N,optional:geodata,4,2026-12-05,Vector layer reading in the isolated worker; wheels bundle GDAL (MIT) and its dependencies
-rasterio,BSD-3-Clause,A,import,N,optional:geodata,4,2026-12-05,GeoTIFF reading and sampling in the isolated worker; wheels bundle GDAL (MIT)
-shapely,BSD-3-Clause,A,import,N,optional:geodata,4,2026-12-05,Geometry operations for priors (containment and distance); bundles GEOS (LGPL-2.1) as a shared library
-skyfield,MIT,A,import,N,optional:solar,5,2026-12-05,Sun positions (Rhodes); apparent place with aberration and deflection
-skyfield-data,MIT,A,import,N,optional:solar,5,2026-12-05,Ships the JPL DE421 ephemeris and time-scale files so nothing is downloaded (JPL ephemerides are United States government works)
+geographiclib,MIT,A,import,Y,optional:geo,3,2026-12-05,"Geodesic direct and inverse problems (Karney); bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
+pyproj,MIT,A,import,Y,optional:geo,3,2026-12-05,"PROJ bindings: vectorised geodesics and local topocentric frames; wheels bundle PROJ (MIT); bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
+numpy,BSD-3-Clause,A,import,Y,optional:geo,3,2026-12-05,"Arrays for likelihood grids; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
+pyogrio,MIT,A,import,Y,optional:geodata,4,2026-12-05,"Vector layer reading in the isolated worker; wheels bundle GDAL (MIT) and its dependencies; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
+rasterio,BSD-3-Clause,A,import,Y,optional:geodata,4,2026-12-05,"GeoTIFF reading and sampling in the isolated worker; wheels bundle GDAL (MIT); bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
+shapely,BSD-3-Clause,A,import,Y,optional:geodata,4,2026-12-05,"Geometry operations for priors (containment and distance); bundles GEOS (LGPL-2.1) as a shared library; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
+skyfield,MIT,A,import,Y,optional:solar,5,2026-12-05,"Sun positions (Rhodes); apparent place with aberration and deflection; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
+skyfield-data,MIT,A,import,Y,optional:solar,5,2026-12-05,"Ships the JPL DE421 ephemeris and time-scale files so nothing is downloaded (JPL ephemerides are United States government works); bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
 pmtiles,BSD-3-Clause,A,import,N,test,5,2026-12-05,Python reader and converter used by tests to make and read PMTiles archives
 maplibre-gl,BSD-3-Clause,A,import,Y,bundled:web,5,2026-12-05,CSP build vendored unmodified in ui/web/vendor with a hash manifest and licence file; loaded only for map views
 pmtiles (JavaScript),BSD-3-Clause,A,import,Y,bundled:web,5,2026-12-05,Browser reader for PMTiles vendored unmodified in ui/web/vendor; licence text reproduced from the protomaps/PMTiles repository
 Playwright,Apache-2.0,A,test-only,N,external,5,2026-12-05,Optional browser tests of the map and measuring pages; skipped when no browser is installed
-sgp4,MIT,A,import,N,optional:solar,7,2026-12-05,SGP4 propagator (Rhodes) used through Skyfield's EarthSatellite; installed with skyfield
+sgp4,MIT,A,import,Y,optional:solar,7,2026-12-05,"SGP4 propagator (Rhodes) used through Skyfield's EarthSatellite; installed with skyfield; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
+pywebview,BSD-3-Clause,A,import,Y,optional:window,8,2026-12-06,"Native window around the local interface; bundled in the Windows program with its Windows dependencies (pythonnet MIT, clr-loader MIT, bottle MIT, proxy-tools), listed with their licences in THIRD_PARTY_NOTICES.txt"
+PyInstaller,GPL-2.0-or-later WITH Bootloader-exception,A,build,Y,build,8,2026-12-06,"Builds the Windows program; only its bootloader is in the program, and the Bootloader Exception permits distributing the bundled program on any terms"

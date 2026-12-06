@@ -12,3 +12,5 @@ __pycache__/
 *.sqlite
 *.sqlite-journal
 *.pem
+/packaging/version_info.txt
+/.build-venv/

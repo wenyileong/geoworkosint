@@ -59,7 +59,9 @@ METHOD_CARD_SECTIONS = (
 )
 
 TIER_ORDER = {"A": 0, "B": 1, "C": 2}
-USAGES = {"import", "subprocess", "test-only", "none"}
+USAGES = {"import", "subprocess", "test-only", "none", "build"}
+#: SPDX exceptions that let a program built with the component be distributed on any terms.
+DISTRIBUTION_EXCEPTIONS = {"Bootloader-exception", "GCC-exception-3.1"}
 PERMISSIVE = {
     "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "MPL-2.0", "Unlicense",
     "ISC", "PSF-2.0", "0BSD", "Zlib", "MIT-CMU", "HPND",
@@ -164,7 +166,10 @@ def licence_tier(expression: str) -> str | None:
         parts = []
         for part in re.split(r"\s+AND\s+", alt.strip("() ")):
             part = part.strip("() ")
-            if part in PERMISSIVE:
+            base, _, exception = (x.strip() for x in part.partition(" WITH "))
+            if exception and exception in DISTRIBUTION_EXCEPTIONS and base.startswith(COPYLEFT_PREFIXES):
+                parts.append("A")
+            elif part in PERMISSIVE:
                 parts.append("A")
             elif part.startswith(COPYLEFT_PREFIXES) or part in COPYLEFT_EXACT:
                 parts.append("B")

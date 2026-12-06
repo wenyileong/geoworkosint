@@ -1,0 +1,42 @@
+GeoWork OSINT
+Evidence-grade geolocation and chronolocation workbench with a verifiable audit trail.
+Development version: all of its tests use synthetic data, and it has not yet been externally
+validated (build plan, Phase 10). Do not rely on it for real cases yet.
+
+Running it
+1. Unzip the whole folder, then double-click GeoWorkOSINT.exe inside it. A small console
+   window opens (the engine) and the interface opens in your web browser. Everything runs on
+   this computer, on the address 127.0.0.1 only; nothing is sent over the internet.
+2. Windows may warn that the program is unrecognised (it is not code-signed): choose
+   "More info", then "Run anyway".
+3. Press Quit in the interface, or close the console window, to finish.
+
+Other ways to start it (from a command prompt in this folder)
+  GeoWorkOSINT.exe --window          the interface in its own window instead of the browser
+                                     (uses Microsoft Edge WebView2, part of Windows 10 and 11)
+  GeoWorkOSINT.exe selftest          check this copy works end to end (about half a minute)
+  GeoWorkOSINT.exe verify CASE       check a case folder with the standalone verifier
+  GeoWorkOSINT.exe verify --bundle BUNDLE
+                                     check an export bundle
+  GeoWorkOSINT.exe demo FOLDER       build an invented case and its export bundle
+  GeoWorkOSINT.exe version
+
+Optional tools
+Metadata extraction uses ExifTool, MediaInfo, FFmpeg (ffprobe) and Apache Tika if they are
+installed on this computer; they are not part of this program. The interface's About panel
+shows which were found.
+
+In this folder
+- GeoWorkOSINT.exe and _internal: the program (keep them together).
+- README.md, CHANGELOG.md, docs: the project documentation and build plan.
+- THIRD_PARTY_NOTICES.txt: licences of the components bundled in the program.
+- SHA256SUMS.txt (beside the zip file): hashes to check the download.
+
+Licence
+No licence has been chosen yet for GeoWork OSINT's own code: all rights are reserved by the
+author. Bundled components keep their own licences; see THIRD_PARTY_NOTICES.txt.
+
+Source code
+https://github.com/wenyileong/geoworkosint
+
+Copyright (c) 2026 Wen Yi Leong.

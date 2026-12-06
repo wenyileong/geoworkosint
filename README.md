@@ -232,6 +232,16 @@ The interface opens in your browser and runs entirely on your computer: the serv
 
 Maps over a basemap are drawn by MapLibre GL JS, vendored unmodified with a hash manifest (`ui/web/vendor`, BSD-3-Clause) and loaded only when a map is shown; the generated style points only at this computer and draws no labels, so nothing is fetched from the internet. Every chart is drawn by one runtime (`ui/web/plot.js`), so every chart behaves alike: wheel or pinch zoom on both axes or one, drag to pan, shift-drag to zoom to a box, double-click or Reset, typed axis ranges, a logarithmic scale where every value is positive, legend entries that hide or show a layer, a resizable frame and full screen, keyboard control, and download as PNG, SVG or CSV. Maps keep equal scales on both axes.
 
+### In its own window
+
+`python -m geoworkosint.ui.window` (or `GeoWorkOSINT.exe --window`) shows the same interface in a native window instead of a browser tab, using the operating system's web view through `pywebview` (Microsoft Edge WebView2 on Windows 10 and 11, WebKit on macOS, Qt or GTK on Linux): `python -m pip install pywebview`. Nothing in the interface changes: the window loads the same local page, with the same token and security policy, downloads are allowed, the window closes when Quit stops the server, and closing the window stops the server. Without `pywebview` it opens in the browser as before.
+
+### Windows program
+
+Each push builds a Windows program on GitHub (workflow `build-windows`): a folder holding `GeoWorkOSINT.exe`, zipped with `READ_ME_FIRST.txt`, the third-party notices and SHA-256 hashes, and downloadable from the workflow run's artifacts. Before upload the program runs its own self-test (`GeoWorkOSINT.exe selftest`: data files, a case with two people, both isolated parser workers, a model run, a claim through four-eyes review, report, export bundle and verifier, and the local interface), builds the demonstration case, verifies its bundle and checks that the interface refuses a request without the session token. A tag such as `v0.10.2` also makes a draft release for the author to publish. To build it on a Windows computer instead, run `scripts\build_windows.bat`.
+
+The program is a folder rather than a single file because the parsers run in separate worker processes started from the same executable; a single-file program would unpack itself again for each one. The external extraction tools (ExifTool, MediaInfo, FFmpeg, Tika) are not bundled; they are used if installed.
+
 ## Design rules in brief
 
 - Originals are never modified; everything is hashed and logged.

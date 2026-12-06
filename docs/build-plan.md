@@ -356,7 +356,7 @@ The `simulate` method is mandatory: no module is accepted without the ability to
 - Settings: every configuration change is a ledger event.
 - User interface: desktop application (PySide6) launched from the suite's exe launcher, with an at-a-glance case dashboard and guided workflows matching the lifecycle stages.
 
-*As built (to 0.10.1):* the interface is a local browser interface on the loopback address (UI-01; decision D2 below), launched from the suite's launchers, and it is read-only: case actions (recording measurements, claims, reviews, exports) are Python calls. Write workflows behind roles are planned (UI-08, PLAT-01). Signing keys are passphrase-protected key files; the operating system's credential store is planned (PLAT-02). Encryption, backup and data-protection tooling are not yet built (Phase 9).
+*As built (to 0.10.2):* the interface is a local browser interface on the loopback address (UI-01; decision D2 below), launched from the suite's launchers or the Windows program (`GeoWorkOSINT.exe`, PKG-01), optionally in a native window through pywebview and the system web view (UI-09), and it is read-only: case actions (recording measurements, claims, reviews, exports) are Python calls. Write workflows behind roles are planned (UI-08, PLAT-01). Signing keys are passphrase-protected key files; the operating system's credential store is planned (PLAT-02). Encryption, backup and data-protection tooling are not yet built (Phase 9).
 
 ### 5.9 Reference geodata
 
@@ -741,7 +741,7 @@ AI-assisted coding is efficient for this project's glue, user interface and data
 | D6 | Confidence vocabulary | Adopt an existing verbal scale; define own | Define own, with published mapping to probability bands |
 | D7 | Basemap source | User-supplied offline file; configured online tile server | Offline file (PMTiles or MBTiles) by default; online sources only as a logged configuration, never a commercial service whose terms forbid caching |
 
-*Outcomes to Phase 8:* D1 sibling repository, as recommended. D2 a local browser interface instead of PySide6, served on the loopback address with a session token and a strict content security policy; a desktop shell may wrap it later. D6 adopted a scale modelled on the UK Professional Head of Intelligence Assessment's probability yardstick (six words, gaps between bands), recorded in each case's ledger, rather than a wholly new vocabulary: readers who know the yardstick read it correctly. D7 offline MBTiles, as recommended. D3, D4 and D5 remain open for production use.
+*Outcomes to Phase 8:* D1 sibling repository, as recommended. D2 a local browser interface instead of PySide6, served on the loopback address with a session token and a strict content security policy; since 0.10.2 it can also be shown in a native window (pywebview with Edge WebView2 on Windows) without changes to the interface, which keeps the launcher fit that PySide6 was recommended for. D6 adopted a scale modelled on the UK Professional Head of Intelligence Assessment's probability yardstick (six words, gaps between bands), recorded in each case's ledger, rather than a wholly new vocabulary: readers who know the yardstick read it correctly. D7 offline MBTiles, as recommended. D3, D4 and D5 remain open for production use.
 
 ---
 

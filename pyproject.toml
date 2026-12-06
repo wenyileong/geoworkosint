@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "geoworkosint"
-version = "0.10.1"
+version = "0.10.2"
 description = "Evidence-grade OSINT geolocation workbench with a verifiable audit trail"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -36,6 +36,7 @@ solar = [
     "skyfield-data>=6",
     "sgp4>=2.20",
 ]
+window = ["pywebview>=5.3"]
 test = [
     "pytest>=8",
     "hypothesis>=6",
