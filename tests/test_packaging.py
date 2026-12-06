@@ -64,6 +64,13 @@ def test_spec_ships_what_the_program_reads():
     for needed in ('"pyworker.py"', '"worker.py"', '"ui" / "web"', '"schemas"', '"method_cards"', '"geoworkosint_verifier"'):
         assert needed in spec, needed
     assert "COLLECT(" in spec          # a folder build: workers start without unpacking the program again
+    # Packages in the locked build environment that read their own data files when imported must have
+    # them collected: jsonschema imports rfc3987_syntax, which reads a Lark grammar (0.11.0 build failure).
+    import re
+    locked = set(re.findall(r"^([a-z0-9_.\-]+)==", (ROOT / "requirements" / "build-windows.txt").read_text(encoding="utf-8"), re.M))
+    for dist, module in (("rfc3987-syntax", "rfc3987_syntax"), ("lark", "lark")):
+        if dist in locked:
+            assert f'"{module}"' in spec, f"{module} is in the build environment but its data files are not collected"
 
 
 class FakeWebview:

@@ -26,7 +26,9 @@ datas = [
 binaries = []
 hiddenimports = collect_submodules("geoworkosint") + collect_submodules("geoworkosint_verifier")
 
-for name in ("skyfield_data", "jsonschema_specifications", "jsonschema"):
+# jsonschema imports rfc3987_syntax when it is installed (it is, through the locked build tools), and that
+# reads a Lark grammar file at import; both packages' data files must travel with the program.
+for name in ("skyfield_data", "jsonschema_specifications", "jsonschema", "rfc3987_syntax", "lark"):
     datas += collect_data_files(name)
 for name in ("rasterio", "pyogrio", "pyproj", "shapely", "c2pa", "pikepdf", "skyfield", "webview", "gpxpy", "pyrage", "keyring"):
     try:
