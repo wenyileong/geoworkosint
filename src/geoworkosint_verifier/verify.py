@@ -47,7 +47,7 @@ from .events import (
     strict_loads,
     verify_signature,
 )
-from .merkle import tree_hash
+from .merkle import tree_hash, verify_inclusion
 
 PASS, INFO, WARN, FAIL = "PASS", "INFO", "WARN", "FAIL"
 _ORDER = {PASS: 0, INFO: 0, WARN: 1, FAIL: 2}
@@ -487,6 +487,150 @@ def _file_sha256(path: Path) -> tuple[str, str, int]:
     return h.hexdigest(), h3.hexdigest(), size
 
 
+def verify_reviews(events: list[dict[str, Any]], state: dict[str, Any], read: Any, report: Report) -> None:
+    """Four-eyes rule: every claim made final cites an approving review of the version it supersedes,
+    signed by a live key of a user other than the claim's author. ``read(sha)`` returns an object's bytes
+    or None when the object is not available (as in an export that withholds it)."""
+    keys = state["keys"]
+
+    def load(sha: str) -> dict[str, Any] | None:
+        data = read(sha)
+        if data is None:
+            return None
+        try:
+            return strict_loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError, StrictJSONError):
+            return None
+    claims: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}       # claim id -> (record, event)
+    reviews: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}      # object sha -> (record, event)
+    unavailable: set[str] = set()
+    for ev in events:
+        if not ev or ev.get("type") != "derive":
+            continue
+        for out in ev.get("outputs") or []:
+            role = out.get("role")
+            if role not in ("claim", "review"):
+                continue
+            rec = load(out["sha256"])
+            if rec is None:
+                unavailable.add(out["sha256"])
+            if rec is None:
+                report.add(WARN, "review-unchecked", f"{role} object {out['sha256'][:12]}... is not available, so the four-eyes rule was not checked for it", ev["seq"])
+                continue
+            if role == "claim":
+                claims[rec.get("id")] = (rec, ev)
+            else:
+                reviews[out["sha256"]] = (rec, ev)
+                if ev["actor"]["user_id"] != rec.get("reviewer") and not rec.get("supersedes"):
+                    report.add(FAIL, "review-signer", "a review is signed by someone other than the reviewer it names", ev["seq"])
+    for cid, (rec, ev) in claims.items():
+        if rec.get("status") != "final":
+            continue
+        prev = claims.get(rec.get("supersedes") or "")
+        cited = [reviews[i["sha256"]] for i in ev.get("inputs") or [] if i["sha256"] in reviews]
+        good = False
+        for rv, rev_ev in cited:
+            kid = rev_ev["actor"]["key_id"]
+            k = keys.get(kid, {})
+            revoked = k.get("revoked_at")
+            if (rv.get("outcome") == "approved" and prev is not None and rv.get("claim_id") == prev[0].get("id")
+                    and rev_ev["actor"]["user_id"] == rv.get("reviewer") and rv.get("reviewer") != rec.get("author")
+                    and k.get("user_id") == rv.get("reviewer") and (revoked is None or revoked > ev["seq"])):
+                good = True
+        if not good and (prev is None or any(i["sha256"] in unavailable for i in ev.get("inputs") or [])):
+            report.add(WARN, "four-eyes-unchecked", f"claim {cid} is final, but the claim version or review it rests on is not "
+                       "available here, so the four-eyes rule could not be checked", ev["seq"])
+        elif not good:
+            report.add(FAIL, "four-eyes", f"claim {cid} was made final without an approving review of its previous version by another person", ev["seq"])
+
+
+BUNDLE_FORMAT = "geoworkosint/export-bundle/v1"
+
+
+def verify_bundle(bundle_dir: Path | str) -> Report:
+    """Check an export bundle: its manifest, the ledger it carries, the inclusion proofs, the objects
+    supplied and the four-eyes rule. Objects the manifest lists as withheld may be absent."""
+    bundle_dir = Path(bundle_dir)
+    report = Report(str(bundle_dir))
+    mpath = bundle_dir / "manifest.json"
+    if not mpath.is_file():
+        report.add(FAIL, "no-manifest", "manifest.json is missing")
+        return report
+    try:
+        manifest = strict_loads(mpath.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, ValueError, StrictJSONError) as exc:
+        report.add(FAIL, "manifest-unreadable", f"manifest.json cannot be read: {exc}")
+        return report
+    if manifest.get("format") != BUNDLE_FORMAT:
+        report.add(FAIL, "manifest-format", f"unknown bundle format {manifest.get('format')!r}")
+        return report
+    listed = manifest.get("files") or {}
+    for rel, sha in sorted(listed.items()):
+        path = bundle_dir.joinpath(*rel.split("/"))
+        if ".." in rel.split("/") or not path.is_file():
+            report.add(FAIL, "bundle-file-missing", f"{rel} is listed in the manifest but absent")
+        elif hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+            report.add(FAIL, "bundle-file-altered", f"{rel} does not match the hash in the manifest")
+    for path in sorted(p for p in bundle_dir.rglob("*") if p.is_file()):
+        rel = path.relative_to(bundle_dir).as_posix()
+        if rel != "manifest.json" and rel not in listed and "__pycache__" not in rel:
+            report.add(WARN, "bundle-extra-file", f"{rel} is in the bundle but not in the manifest")
+
+    events = load_jsonl(bundle_dir / "ledger" / "events.jsonl", report)
+    if not events:
+        report.add(FAIL, "no-ledger", "the bundle carries no ledger")
+        return report
+    state = verify_events(events, report)
+    led = manifest.get("ledger") or {}
+    if state["case_id"] != manifest.get("case_id"):
+        report.add(FAIL, "case-mismatch", "the ledger belongs to a different case than the manifest names")
+    if led.get("head_hash") != state["hashes"][-1] or led.get("events") != len(events):
+        report.add(FAIL, "head-mismatch", "the ledger's head is not the one the manifest names")
+
+    created, tombstoned = state["created"], state["tombstoned"]
+    objs = manifest.get("objects") or {}
+    included, withheld = set(objs.get("included") or []), set(objs.get("withheld") or [])
+    proofs = {}
+    ppath = bundle_dir / "ledger" / "proofs.json"
+    if ppath.is_file():
+        try:
+            proofs = {p["sha256"]: p for p in strict_loads(ppath.read_text(encoding="utf-8")).get("proofs", [])}
+        except (UnicodeDecodeError, ValueError, StrictJSONError, KeyError, TypeError):
+            report.add(FAIL, "proofs-unreadable", "ledger/proofs.json cannot be read")
+    size, root = led.get("tree_size"), led.get("root")
+    cp_seq = led.get("checkpoint_seq")
+    if not (isinstance(cp_seq, int) and 0 <= cp_seq < len(events) and events[cp_seq].get("type") == "checkpoint"
+            and events[cp_seq]["params"].get("tree_size") == size and events[cp_seq]["params"].get("root") == root):
+        report.add(FAIL, "proof-checkpoint", "the manifest's checkpoint is not a checkpoint event of this ledger")
+    for sha in sorted(included):
+        if sha not in created:
+            report.add(FAIL, "object-unrecorded", f"object {sha[:12]}... is supplied but no event records it")
+            continue
+        path = bundle_dir / "objects" / sha
+        if not path.is_file():
+            report.add(FAIL, "object-missing", f"object {sha[:12]}... is listed as included but absent")
+        elif hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+            report.add(FAIL, "object-altered", f"object {sha[:12]}... no longer matches its hash")
+        pr = proofs.get(sha)
+        seq = created[sha]["seq"]
+        if pr is None or pr.get("event_seq") != seq or not isinstance(size, int) or not isinstance(root, str) or seq >= size or not \
+                verify_inclusion(seq, size, bytes.fromhex(state["hashes"][seq]), [bytes.fromhex(x) for x in pr.get("proof", [])], bytes.fromhex(root)):
+            report.add(FAIL, "inclusion-proof", f"object {sha[:12]}...: its event's inclusion proof does not verify", seq)
+    for sha in sorted(set(created) - included - set(tombstoned)):
+        if sha not in withheld:
+            report.add(WARN, "object-unlisted", f"object {sha[:12]}... is neither supplied nor listed as withheld")
+    if withheld:
+        report.add(INFO, "objects-withheld", f"{len(withheld)} object(s) recorded in the ledger are withheld from this bundle")
+
+    def read(sha: str) -> bytes | None:
+        path = bundle_dir / "objects" / sha
+        return path.read_bytes() if sha in included and path.is_file() else None
+    verify_reviews(events, state, read, report)
+    if not any(f.level == FAIL for f in report.findings):
+        report.add(PASS, "ok", "manifest, ledger, inclusion proofs, supplied objects and reviews are consistent")
+    return report
+
+
 def verify_vault(case_dir: Path, state: dict[str, Any], report: Report) -> None:
     created, tombstoned = state["created"], state["tombstoned"]
     referenced = set(created)
@@ -613,6 +757,11 @@ def verify_case(case_dir: Path | str, witnesses: list[tuple[int, str]] | None = 
     state = verify_events(primary, report, tsa_roots)
     verify_vault(case_dir, state, report)
     verify_layout(case_dir, state, report)
+
+    def read(sha: str) -> bytes | None:
+        path = case_dir.joinpath(*object_relpath(sha))
+        return path.read_bytes() if path.is_file() and sha not in state["tombstoned"] else None
+    verify_reviews(primary, state, read, report)
     if witnesses:
         verify_witnesses(state["hashes"], witnesses, report)
     if not any(f.level == FAIL for f in report.findings):
@@ -656,7 +805,8 @@ def _parse_witness(value: str) -> tuple[int, str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="geoworkosint-verify", description=__doc__.split("\n\n")[0])
-    parser.add_argument("case_dir")
+    parser.add_argument("case_dir", help="a case directory, or with --bundle an export bundle")
+    parser.add_argument("--bundle", action="store_true", help="check an export bundle instead of a case")
     parser.add_argument("--witness", action="append", type=_parse_witness, default=[],
                         help="externally held checkpoint as SIZE:ROOT (repeatable)")
     parser.add_argument("--tsa-root", action="append", default=[], help="PEM file of a trusted time-stamping root (repeatable)")
@@ -668,7 +818,7 @@ def main(argv: list[str] | None = None) -> int:
 
         for path in args.tsa_root:
             roots.append(x509.load_pem_x509_certificate(Path(path).read_bytes()))
-    report = verify_case(args.case_dir, args.witness, roots)
+    report = verify_bundle(args.case_dir) if args.bundle else verify_case(args.case_dir, args.witness, roots)
     print(report.to_text())
     if args.json:
         Path(args.json).write_text(report.to_json(), encoding="utf-8")

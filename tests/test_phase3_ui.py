@@ -115,6 +115,7 @@ def test_every_documented_route_answers(srv, tmp_path):
         "/api/scenarios/generate": {"seed": 3, "params": {"points": 4}},
         "/api/calibration": {"params": {}, "runs": 10},
         "/api/cases/inspect": {"path": str(tmp_path)},
+        "/api/cases/report": {"path": str(tmp_path)},
         "/api/geodata/preview": {"path": str(tmp_path / "missing.geojson"), "meta": {}},
         "/api/media/open": {"path": str(tmp_path / "missing.png")},
         "/api/media/measure": {"lens": None, "item": {"tool": "stated_time", "unix_s": "1780000000", "sigma_s": "60"}},
@@ -152,7 +153,7 @@ def test_every_documented_route_answers(srv, tmp_path):
             assert status == 200 and body["scenario_id"] == gen["scenario_id"]
             continue
         status, body = _json(srv, method, path, bodies.get(route))
-        if route == "/api/cases/inspect":
+        if route in ("/api/cases/inspect", "/api/cases/report"):
             assert status == 400 and body["error"] == "not_a_case"
             continue
         if route in ("/api/geodata/preview", "/api/media/open"):
@@ -251,6 +252,12 @@ def _used_keys() -> set[str]:
     keys |= {f"chart.range_{k}" for k in ("x0", "x1", "y0", "y1")}
     keys |= {f"launcher.{k}" for k in ("chocolatey_shim", "scoop_shim")} | {f"frame.{k}" for k in m1_geometry.ANGLE_FRAMES}
     keys |= {f"outcome.{k}" for k in ("pass", "warn", "fail")} | {"level.error", "level.warning"}
+    from geoworkosint.reason import scale as rs
+    from geoworkosint.reason.review import OUTCOMES
+    keys |= {f"band.{b}" for b, _, _ in rs.BANDS} | {f"review.{o}" for o in OUTCOMES}
+    keys |= {f"claim.status.{s}" for s in ("draft", "under_review", "final", "withdrawn")}
+    keys |= {f"cases.basis_{k}" for k in ("region", "within_layer", "none")}
+    keys |= {f"kind.{k}" for k in ("evidence", "derivative", "measurement", "model_run", "claim", "review", "report")}
     from geoworkosint.modules import m0_metadata
     for mod in (m1_geometry, m0_metadata):
         src = Path(mod.__file__).read_text(encoding="utf-8")

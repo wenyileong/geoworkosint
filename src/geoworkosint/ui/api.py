@@ -22,8 +22,8 @@ import numpy as np
 from .. import CURRENT_PHASE, __version__
 from ..geo import GeoPoint, LocalFrame, decimal_str, direct, inverse
 from ..geo.frames import FrameError
-from ..modules import MODULES, GeometryModule, InputError, MetadataModule
 from ..infer.fusion import ENGINE_VERSION
+from ..modules import MODULES, GeometryModule
 from ..sim import generate
 from ..sim.calibration import run_combined_calibration
 from ..sim.scenario import GEOMETRY_DEFAULTS, Scenario, load_scenario
@@ -64,6 +64,7 @@ def _version(dist: str) -> str | None:
 
 def about() -> dict:
     import pyproj
+
     from ..extract import tools
     found = []
     for name, exe, args in (("exiftool", "exiftool", ("-ver",)), ("ffprobe", "ffprobe", ("-version",)),
@@ -171,6 +172,7 @@ def _region_outline(post, mask) -> list[list[float]]:
 
 def _layer_segments(layer: dict, frame: LocalFrame) -> list[list[float]]:
     import shapely
+
     from ..geodata.priors import layer_geometries
     segs = []
     for g in layer_geometries(layer):
@@ -188,10 +190,12 @@ def _priors_for(option: str, sc: Scenario):
         return [UniformPrior()], None
     if option != "demo_land":
         raise ApiError("out_of_range", "unknown prior", field="prior")
+    import hashlib
+
+    from geoworkosint_verifier.canonical import canonicalize
+
     from ..geodata.demo import land_with_lake
     from ..geodata.priors import MaskPrior
-    from geoworkosint_verifier.canonical import canonicalize
-    import hashlib
     reg = sc.truth["region"]
     half = float(reg["half_width_m"])
     layer = land_with_lake(GeoPoint(float(reg["lat_deg"]), float(reg["lon_deg"])), half * 0.8, (half * 0.25, -half * 0.15), half * 0.2)
@@ -316,6 +320,7 @@ class Basemaps:
 
     def open(self, body: dict) -> dict:
         import secrets
+
         from ..geodata.layers import LayerError
         from ..geodata.tiles import open_archive
         raw = body.get("path")
@@ -374,6 +379,7 @@ class Media:
     def open(self, body: dict) -> dict:
         import hashlib
         import secrets
+
         from ..media.frames import MediaError, frame_index
         raw = body.get("path")
         if not isinstance(raw, str) or not raw.strip():
@@ -493,7 +499,7 @@ def audio_view(body: dict, media: Media) -> dict:
     lo = float(np.median(db)) + 6.0                         # the typical background, plus a margin, is left clear
     norm = np.clip((db - lo) / 50.0, 0, 1)                  # 50 dB of range above it
     onsets = detect_onsets(tr, start_s=start, end_s=end, ratio=_body_num(body, "ratio", 10, 2, 1000))
-    r6 = lambda a: [round(float(x), 6) for x in a]          # noqa: E731
+    r6 = lambda a: [round(float(x), 6) for x in a]
     return {"t0": round(tr.t0, 6), "duration": round(tr.duration, 6), "rate": tr.rate, "start_s": round(start, 6), "end_s": round(end, 6),
             "envelope": {"time_s": r6(env["time_s"]), "min": r6(env["min"]), "max": r6(env["max"])},
             "spectrogram": {"time_s": r6(sp["time_s"]), "freq_hz": r6(sp["freq_hz"][keep]), "rows": int(keep.sum()), "cols": int(db.shape[0]),
@@ -706,6 +712,7 @@ def geodata_preview(body: dict) -> dict:
     out = {"layer": {k: v for k, v in layer.items() if k != "features"}, "centre": centre.to_record()}
     if layer["kind"] == "vector":
         import shapely
+
         from ..geodata.priors import layer_geometries
         try:
             geoms = layer_geometries(layer)
@@ -744,6 +751,7 @@ def geodata_preview(body: dict) -> dict:
 def case_inspect(body: dict) -> dict:
     """Verify a case folder and list its objects. Reads only; never opens the case for writing."""
     from geoworkosint_verifier.verify import verify_case
+
     from ..inventory import build_inventory, to_rows
     raw = body.get("path")
     if not isinstance(raw, str) or not raw.strip():
@@ -761,9 +769,52 @@ def case_inspect(body: dict) -> dict:
         rows, inv_error = [], f"{type(exc).__name__}: {exc}"
     else:
         inv_error = None
+    claims, cmap, reason_error = [], {"nodes": [], "edges": []}, None
+    try:
+        from ..reason import claims as list_claims
+        from ..reason import claims_map
+        from ..reason.claims import _history
+        from ..reason.review import reviews_of
+        history = _history(folder)
+        for c in list_claims(folder):
+            revs = [r for _, rec in history[c["lineage"]] for r in reviews_of(folder, rec["id"])]   # every version's reviews
+            claims.append({"id": c["id"], "lineage": c["lineage"], "statement": c["statement"], "band": c["confidence_band"],
+                           "status": c["status"], "versions": c["versions"], "author": c["author"], "seq": c["seq"],
+                           "basis": (c.get("basis") or {}).get("kind"), "probability": (c.get("basis") or {}).get("probability"),
+                           "reviews": [{"reviewer": r["reviewer"], "outcome": r["outcome"], "challenge": r["challenge"],
+                                        "response": r.get("response")} for r in revs]})
+        cmap = claims_map(folder)
+    except Exception as exc:  # claims are optional; a damaged record still gets its verification report
+        reason_error = f"{type(exc).__name__}: {exc}"
     return {"path": str(folder), "outcome": report.outcome,
             "findings": [{"level": f.level, "code": f.code, "message": f.message, "seq": f.seq} for f in report.findings],
-            "objects": rows, "inventory_error": inv_error}
+            "objects": rows, "inventory_error": inv_error, "claims": claims, "claims_map": cmap, "reason_error": reason_error}
+
+
+class _ReadOnlyCase:
+    """What the report generator needs of a case, without opening it for writing (no key, no events added)."""
+
+    def __init__(self, folder: Path, case_id: str) -> None:
+        self.case_dir, self.case_id = folder, case_id
+
+
+def case_report(body: dict) -> dict:
+    """The case report (REPORT-01) for preview and download, written without changing the case. The model runs
+    are not re-run here, so the appendix says so; the copy stored in a case is written with ``record_case_report``."""
+    from ..inventory import load_events
+    from ..report import case_report as build
+    raw = body.get("path")
+    if not isinstance(raw, str) or not raw.strip():
+        raise ApiError("path_missing", "no folder given")
+    folder = Path(raw.strip()).expanduser()
+    events = load_events(folder) if folder.is_dir() else []
+    if not events:
+        raise ApiError("not_a_case", "the folder holds no case ledger", path=str(folder))
+    try:
+        r = build(_ReadOnlyCase(folder, events[0]["case_id"]))
+    except Exception as exc:
+        raise ApiError("report_failed", f"the report could not be written: {type(exc).__name__}: {exc}") from None
+    return {"markdown": r["markdown"], "html": r["html"], "ledger_head_seq": r["ledger_head_seq"], "relied_on": len(r["relied_on"])}
 
 
 # --------------------------------------------------------------------------- method cards and locales

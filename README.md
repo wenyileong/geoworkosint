@@ -19,8 +19,9 @@ The full design is in [`docs/build-plan.md`](docs/build-plan.md). Development an
 | 5 | Media workbench, solar and terrain; online reference data and offline basemap | Complete (0.7.0) |
 | 6 | Acoustic module | Complete (0.8.0) |
 | 7 | Doppler and orbital module | Complete (0.9.0) |
-| 8 | Reasoning, review, reporting and export | Next |
-| 9 to 10 | hardening, external validation | Planned |
+| 8 | Reasoning, review, reporting and export | Complete (0.10.0); exit gate needs checking by a second person |
+| 9 | Hardening | Next |
+| 10 | External validation | Planned |
 
 ## Repository layout
 
@@ -177,6 +178,33 @@ record_sync_file(case, json.load(open("sync.json")))                 # cross-cor
 
 `geoworkosint.geo.orbit` gives satellite positions and velocities from two-line elements through Skyfield's SGP4 propagator, in ITRS, with ground places converted by PROJ; range rates agree with Skyfield's own topocentric computation. `DopplerModule` (M5) locates a ground transmitter from the frequencies a satellite received over a pass and from frequency differences between two satellites, with the transmitter's oscillator offset (and optional drift) and each satellite's along-track ephemeris error integrated out, and at most one wrong reading set aside. The workbench and calibration pages offer Doppler scenarios. Evidence: [`docs/validation/phase7_calibration.json`](docs/validation/phase7_calibration.json); method card: [M5](compliance/method_cards/m5-doppler.md), which sets out the ephemeris and oscillator limitations.
 
+## Claims, review, reports and export (Phase 8)
+
+Findings are stated as claims in the words of a fixed confidence scale (remote chance, unlikely, realistic possibility, likely, highly likely, almost certain), each standing for a band of probability with gaps between them. Where a claim rests on a computed basis (a credible region, or the probability inside a reference layer), the band must contain that probability. A claim is final only once another person has approved it with their own key; challenges and answers are kept, and so are withdrawn claims.
+
+```python
+from geoworkosint import reason
+from geoworkosint.reason.review import review, finalise
+from geoworkosint.report import record_case_report, export_bundle
+
+cid = reason.create_claim(case, "The source lies within the 95 per cent region.", "almost_certain", [run_id],
+                          basis={"kind": "region", "run": run_id, "level": "0.95"})["claim"]["id"]
+reason.submit_for_review(case, cid)
+# ... the reviewer opens the case with their own key and calls review(case, cid, "approved", "")
+finalise(case, cid)
+record_case_report(case)                                   # Markdown and HTML, stored in the case
+export_bundle(case, "bundle", profile="disclosure")       # or standard, my_s90a, tribunal
+```
+
+An export bundle carries the signed ledger, inclusion proofs, keys, anchors, the objects supplied, the report, method cards, attributions for reference data and a copy of the standalone verifier, so a recipient needs only Python and `cryptography`:
+
+```
+cd bundle/verifier
+python -m geoworkosint_verifier --bundle ..
+```
+
+The `disclosure` profile supplies every object and adds a schedule of everything the case holds or held, including removed items, withdrawn claims and adverse reviews. The `my_s90a` profile adds a draft statement to support a certificate under section 90A of the Evidence Act 1950 (Malaysia): it is not the certificate, which must be signed by the person responsible for the computer. The `tribunal` profile adds a generic electronic-bundle index, to be checked against the tribunal's own protocol. `python -m geoworkosint.report.demo OUT` builds a complete synthetic case and bundle.
+
 ## Checking a run again
 
 `geoworkosint.infer.reproduce.reproduce_model_run(case, model_run_sha256)` rebuilds a recorded run from the case alone (modules, observations, priors, elevation models and the recorded cells), evaluates it again and compares the posterior and region hashes; a run made with other code is reported as `version_differs`.
@@ -199,7 +227,7 @@ The interface opens in your browser and runs entirely on your computer: the serv
 | Reference data | Read a map file in the isolated worker and see what an import would record, and where the layer lies; open an offline basemap (MBTiles or PMTiles) to draw layers and results over |
 | Sound | Open recordings, see their waveform and spectrogram, accept proposed onsets or click to mark events, add flash-to-bang delays, and find the offset between two recordings' clocks; download the event and synchronisation files |
 | Measuring | Open a photograph or video, step through frames, and measure bearings, skyline points, shadow directions and length ratios by clicking on a picture that stays blurred until you choose to see it; download the measurement file |
-| Case check | Verify a case folder and list its objects, read-only |
+| Case check | Verify a case folder, list its objects and claims with their reviews, draw the claims map and preview or download the case report, read-only |
 | Methods | The method cards |
 
 Maps over a basemap are drawn by MapLibre GL JS, vendored unmodified with a hash manifest (`ui/web/vendor`, BSD-3-Clause) and loaded only when a map is shown; the generated style points only at this computer and draws no labels, so nothing is fetched from the internet. Every chart is drawn by one runtime (`ui/web/plot.js`), so every chart behaves alike: wheel or pinch zoom on both axes or one, drag to pan, shift-drag to zoom to a box, double-click or Reset, typed axis ranges, a logarithmic scale where every value is positive, legend entries that hide or show a layer, a resizable frame and full screen, keyboard control, and download as PNG, SVG or CSV. Maps keep equal scales on both axes.

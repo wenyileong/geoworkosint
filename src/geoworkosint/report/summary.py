@@ -11,8 +11,8 @@ from __future__ import annotations
 import json
 from collections import Counter
 
-from . import __version__
-from .infer.record import RecordError, trace_model_run
+from .. import __version__
+from ..infer.record import RecordError, trace_model_run
 
 LEVEL_NAMES = {"0.5": "50 per cent", "0.95": "95 per cent", "0.99": "99 per cent"}
 
@@ -23,13 +23,13 @@ def _km2(m2: str) -> str:
 
 def summary(case, model_run_sha256: str) -> str:
     """Markdown summary of the model run stored as ``model_run_sha256`` in ``case``."""
-    from .inventory import load_events
+    from ..inventory import load_events
     events = load_events(case.case_dir)
     ev = next((e for e in events if any(o["sha256"] == model_run_sha256 and o["role"] == "model_run" for o in e.get("outputs") or [])), None)
     if ev is None:
         raise RecordError("no model run with that hash in this case")
     blobs = {o["role"]: o["sha256"] for o in ev["outputs"] if o["role"] in ("model_run", "constraint_set", "observation_set", "diagnostics")}
-    read = lambda role: json.loads(case.read_for_analysis(blobs[role], "summary of a model run"))  # noqa: E731
+    read = lambda role: json.loads(case.read_for_analysis(blobs[role], "summary of a model run"))
     run, cons, obs = read("model_run"), read("constraint_set"), read("observation_set")
     diag = read("diagnostics") if "diagnostics" in blobs else {}
     by_id = {o["id"]: o for o in obs}

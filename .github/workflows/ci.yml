@@ -66,3 +66,53 @@ jobs:
           GWO_TIKA_URL: http://127.0.0.1:9998
           GWO_TIKA_JAR: tika-server.jar
         run: python -m pytest -q -rs tests/test_phase2_adapters.py -k tika
+
+  # Phase 8 exit gate, simulated: a complete synthetic case is exported on one machine and checked on a
+  # clean Windows machine that has never seen this repository, with only Python and `cryptography`.
+  export-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install -e ".[geo,geodata,solar]"
+      - name: Build the synthetic case and its disclosure bundle
+        run: python -m geoworkosint.report.demo out --profile disclosure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exit-gate-bundle
+          path: out/bundle
+          if-no-files-found: error
+
+  clean-machine-verify:
+    needs: export-bundle
+    runs-on: windows-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install only what the verifier needs
+        run: python -m pip install cryptography
+      - uses: actions/download-artifact@v4
+        with:
+          name: exit-gate-bundle
+          path: bundle
+      - name: GeoWork OSINT is not installed here
+        shell: bash
+        run: "! python -c 'import geoworkosint'"
+      - name: Verify the bundle with its own verifier
+        working-directory: bundle/verifier
+        run: python -m geoworkosint_verifier --bundle .. --json ../../report.json
+      - name: An altered bundle fails
+        shell: bash
+        working-directory: bundle
+        run: |
+          echo altered > report/report.md
+          cd verifier
+          set +e
+          python -m geoworkosint_verifier --bundle ..
+          code=$?
+          set -e
+          test "$code" -eq 1

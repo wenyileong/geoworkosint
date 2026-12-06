@@ -856,7 +856,67 @@
       el("div", { class: "card" }, [el("h2", { i18n: "cases.objects" }), r.inventory_error ? el("p", { class: "err-text", text: r.inventory_error }) : null,
         table([{ key: "col.sha256", cls: "mono", get: (o) => o.sha256.slice(0, 16) }, { key: "col.status", id: "status" }, { key: "col.integrity", id: "integrity" },
           { key: "col.names", id: "names" }, { key: "col.methods", id: "methods" }, { key: "col.roles", id: "roles" }, { key: "col.views", num: true, id: "views" },
-          { key: "col.derivations", num: true, id: "derivations" }, { key: "col.exports", num: true, id: "exports" }, { key: "col.last_use", id: "last_use_utc" }], r.objects)]));
+          { key: "col.derivations", num: true, id: "derivations" }, { key: "col.exports", num: true, id: "exports" }, { key: "col.last_use", id: "last_use_utc" }], r.objects)]),
+      el("div", { class: "spacer" }), claimsCard(r), el("div", { class: "spacer" }), claimsMapCard(r.claims_map || { nodes: [], edges: [] }),
+      el("div", { class: "spacer" }), reportCard(r.path));
+  }
+  // Claims and their review history (REASON-01, REVIEW-01), read-only.
+  function claimsCard(r) {
+    const claims = r.claims || [];
+    const kids = [el("h2", { i18n: "cases.claims" }), el("p", { class: "muted small", i18n: "cases.claims_note" })];
+    if (r.reason_error) kids.push(el("p", { class: "err-text", text: r.reason_error }));
+    if (!claims.length) kids.push(el("p", { class: "muted", i18n: "cases.no_claims" }));
+    claims.forEach((c) => {
+      const cls = { final: "ok", withdrawn: "fail", under_review: "warn", draft: "warn" }[c.status] || "warn";
+      kids.push(el("div", { class: "claim" }, [
+        el("p", {}, [el("span", { class: "chip " + cls, text: t("claim.status." + c.status) }), " ", el("strong", { text: t("band." + c.band) }),
+          c.probability ? el("span", { class: "muted small", text: "  (" + t("cases.basis_" + c.basis) + ": " + c.probability + ")" }) : el("span", { class: "muted small", text: "  (" + t("cases.basis_none") + ")" })]),
+        el("p", { text: c.statement }),
+        el("p", { class: "muted small mono", text: c.lineage.slice(0, 16) + " · " + t("cases.versions", { n: c.versions }) + " · " + c.author + " · #" + c.seq }),
+        c.reviews.length ? table([{ key: "col.reviewer", id: "reviewer" }, { key: "col.outcome", get: (v) => t("review." + v.outcome) },
+          { key: "col.challenge", id: "challenge" }, { key: "col.response", get: (v) => v.response || "" }], c.reviews) : null]));
+    });
+    return el("div", { class: "card" }, kids);
+  }
+  // The claims map drawn from nodes and edges (no markup from the server is inserted).
+  function claimsMapCard(m) {
+    const card = el("div", { class: "card" }, [el("h2", { i18n: "cases.map" }), el("p", { class: "muted small", i18n: "cases.map_note" })]);
+    if (!m.nodes.length) { card.appendChild(el("p", { class: "muted", i18n: "cases.no_claims" })); return card; }
+    const NS = "http://www.w3.org/2000/svg", W = 170, H = 44, GX = 50, GY = 12, pos = {}, cols = {};
+    const svg = (tag, a) => { const n = document.createElementNS(NS, tag); Object.entries(a || {}).forEach(([k, v]) => n.setAttribute(k, v)); return n; };
+    m.nodes.forEach((n) => { (cols[n.column] = cols[n.column] || []).push(n); });
+    Object.entries(cols).forEach(([c, items]) => items.forEach((n, i) => { pos[n.id] = [8 + Number(c) * (W + GX), 8 + i * (H + GY)]; }));
+    const width = 16 + (Math.max(...Object.keys(cols).map(Number)) + 1) * (W + GX) - GX;
+    const height = 16 + Math.max(...Object.values(cols).map((v) => v.length)) * (H + GY) - GY;
+    const root = svg("svg", { viewBox: "0 0 " + width + " " + height, width, height, role: "img", "aria-label": t("cases.map"), class: "claims-map" });
+    m.edges.forEach((e) => { const [x1, y1] = pos[e.from], [x2, y2] = pos[e.to];
+      root.appendChild(svg("line", { x1: x1 + W, y1: y1 + H / 2, x2, y2: y2 + H / 2, class: "edge" + (e.kind === "supersedes" ? " dashed" : "") })); });
+    m.nodes.forEach((n) => {
+      const [x, y] = pos[n.id], g = svg("g", { class: "node k-" + n.kind + (n.tombstoned || n.status === "withdrawn" ? " gone" : "") });
+      const title = svg("title"); title.textContent = n.id + " · #" + n.seq; g.appendChild(title);
+      g.appendChild(svg("rect", { x, y, width: W, height: H, rx: 4 }));
+      const a = svg("text", { x: x + 6, y: y + 16 }); a.textContent = t("kind." + n.kind) + (n.status ? ": " + t("claim.status." + n.status) : n.outcome ? ": " + t("review." + n.outcome) : "");
+      const b = svg("text", { x: x + 6, y: y + 32, class: "mono" }); b.textContent = String(n.label).slice(0, 16) + " · " + n.id.slice(0, 8);
+      g.append(a, b); root.appendChild(g);
+    });
+    card.appendChild(el("div", { class: "table-wrap" }, [root]));
+    return card;
+  }
+  // The case report (REPORT-01): preview in the page, download as Markdown or HTML.
+  function reportCard(path) {
+    const out = el("div", {}), go = el("button", { class: "btn", type: "button", i18n: "cases.report_write" });
+    go.addEventListener("click", async () => {
+      go.disabled = true;
+      try {
+        const r = await api("POST", "cases/report", { path });
+        const stem = "case_report_" + r.ledger_head_seq;
+        out.replaceChildren(el("div", { class: "controls" }, [
+          el("button", { class: "btn btn-ghost", type: "button", i18n: "cases.report_md", onclick: () => download(stem + ".md", r.markdown, "text/markdown") }),
+          el("button", { class: "btn btn-ghost", type: "button", i18n: "cases.report_html", onclick: () => download(stem + ".html", r.html, "text/html") })]),
+          markdown(r.markdown));
+      } catch (e) { fail(e); } finally { go.disabled = false; }
+    });
+    return el("div", { class: "card" }, [el("h2", { i18n: "cases.report" }), el("p", { class: "muted small", i18n: "cases.report_note" }), go, out]);
   }
 
   // ------------------------------------------------------------------ methods

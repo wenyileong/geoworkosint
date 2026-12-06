@@ -804,21 +804,61 @@
             "minItems": 1
           },
           "params": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "transfer_id",
-              "destination_case_id"
-            ],
-            "properties": {
-              "transfer_id": {
-                "type": "string",
-                "pattern": "^tr_[0-9a-f]{32}$"
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "transfer_id",
+                  "destination_case_id"
+                ],
+                "properties": {
+                  "transfer_id": {
+                    "type": "string",
+                    "pattern": "^tr_[0-9a-f]{32}$"
+                  },
+                  "destination_case_id": {
+                    "$ref": "common.schema.json#/$defs/case_id"
+                  }
+                }
               },
-              "destination_case_id": {
-                "$ref": "common.schema.json#/$defs/case_id"
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "bundle_format",
+                  "profile",
+                  "manifest_sha256",
+                  "ledger_head_seq",
+                  "withheld"
+                ],
+                "properties": {
+                  "bundle_format": {
+                    "const": "geoworkosint/export-bundle/v1"
+                  },
+                  "profile": {
+                    "enum": [
+                      "standard",
+                      "disclosure",
+                      "my_s90a",
+                      "tribunal"
+                    ]
+                  },
+                  "manifest_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "ledger_head_seq": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "withheld": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
               }
-            }
+            ]
           }
         }
       }

@@ -109,7 +109,7 @@ def test_detects_verified_requirement_without_existing_test(repo):
 
 def test_detects_verified_requirement_with_pending_feature(repo):
     """Covers: T-GOV-002"""
-    edit(repo / "compliance/rtm.csv", "DP-01;VAULT-07,,Planned", "DP-01;VAULT-07,T-GOV-001,Verified")
+    edit(repo / "compliance/rtm.csv", "DP-01;VAULT-07,T-DP-001;T-DP-002;T-VAULT-008,Planned", "DP-01;VAULT-07,T-GOV-001,Verified")
     r = compliance.Report(); compliance.check_traceability(repo, r)
     assert "rtm-feature-pending" in codes(r)
 
@@ -123,7 +123,8 @@ def test_detects_orphan_test_id(repo):
 
 def test_requires_tests_for_next_phase_requirements(repo):
     """Covers: T-GOV-002"""
-    # R-028 (data protection, phase 9) has no tests yet: fine now, an error once phase 8 is current.
+    # R-028 (data protection, phase 9) without tests is fine while phase 7 is current, an error once phase 8 is.
+    edit(repo / "compliance/rtm.csv", "DP-01;VAULT-07,T-DP-001;T-DP-002;T-VAULT-008,", "DP-01;VAULT-07,,")
     r = compliance.Report(); compliance.check_traceability(repo, r, current_phase=7)
     assert not any(f.code == "rtm-no-test" and "R-028" in f.message for f in r.findings)
     r = compliance.Report(); compliance.check_traceability(repo, r, current_phase=8)

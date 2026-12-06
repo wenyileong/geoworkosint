@@ -30,11 +30,14 @@ EXTRACT-03,extraction,2,Implemented,Normaliser producing metadata assertions wit
 EXTRACT-04,extraction,2,Implemented,Cross-extractor consistency and anomaly flags
 INFER-01,inference,4,Implemented,Adaptive grid over a regional square in a local frame refined where the posterior lies
 INFER-06,inference,4,Implemented,Deterministic model runs recorded in one ledger event with hashed posterior regions and diagnostics
-REVIEW-01,review,8,Planned,Four-eyes review workflow recorded as ledger events
-REPORT-01,reporting,8,Planned,Report generator with reproducibility appendix
-EXPORT-01,export,8,Planned,Export bundles containing evidence ledger extract keys anchors and verifier
-EXPORT-04,export,8,Planned,Supporting statement profile for Evidence Act 1950 s 90A certificates
-EXPORT-05,export,8,Planned,Disclosure schedule including rejected items and abandoned hypotheses
+REASON-01,reasoning,8,Implemented,Claims map from evidence through observations constraints and model runs to claims and reviews with every node linked to ledger events
+REASON-02,reasoning,8,Implemented,Verbal confidence scale mapped to probability bands fixed per installation recorded in each case and stated in every report
+UI-07,interface,8,Implemented,Case page lists claims with their reviews draws the claims map and previews and downloads the case report read-only
+REVIEW-01,review,8,Implemented,Four-eyes review workflow recorded as ledger events
+REPORT-01,reporting,8,Implemented,Report generator with reproducibility appendix
+EXPORT-01,export,8,Implemented,Export bundles containing evidence ledger extract with inclusion proofs keys anchors report and standalone verifier with standard disclosure s 90A and tribunal profiles
+EXPORT-04,export,8,Implemented,Supporting statement profile for Evidence Act 1950 s 90A certificates
+EXPORT-05,export,8,Implemented,Disclosure schedule including rejected items and abandoned hypotheses
 DP-01,platform,9,Planned,Lawful-basis record DPIA template retention timers and redaction as derivatives
 SAFE-01,media,5,Implemented,Graphic-content blurring by default with viewing logged
 INV-01,custody,1,Implemented,Read-only inventory of every object with provenance status integrity and use history exportable as CSV

@@ -97,7 +97,8 @@ def build_inventory(case_dir: Path | str, check_integrity: bool = True) -> dict[
         elif etype == "object.export":
             for ref in ev["inputs"]:
                 rec(ref["sha256"]).uses.append(
-                    Use(ev["seq"], "export", actor, t, f"to case {ev['params'].get('destination_case_id', '?')}"))
+                    Use(ev["seq"], "export", actor, t, f"to case {ev['params']['destination_case_id']}" if "destination_case_id" in ev["params"]
+                        else f"in an export bundle ({ev['params'].get('profile', '?')})"))
         elif etype == "tombstone":
             for ref in ev["inputs"]:
                 r = rec(ref["sha256"])
@@ -162,3 +163,22 @@ def write_csv(records: dict[str, ObjectRecord], out: Path | str) -> None:
         w = csv.DictWriter(fh, fieldnames=CSV_COLUMNS)
         w.writeheader()
         w.writerows(to_rows(records))
+
+
+def key_users(case_dir: Path | str) -> dict[str, dict[str, Any]]:
+    """Each user's keys from the ledger: ``{user_id: {"display_name", "keys": {key_id: live}, "live"}}``."""
+    from geoworkosint_verifier.events import key_id_for
+    users: dict[str, dict[str, Any]] = {}
+    owner: dict[str, str] = {}
+    for ev in load_events(case_dir):
+        p = ev.get("params") or {}
+        if ev.get("type") in ("case.create", "key.create") and p.get("public_key"):
+            kid = key_id_for(p["public_key"])
+            u = users.setdefault(p["user_id"], {"display_name": p.get("display_name", ""), "keys": {}})
+            u["keys"][kid] = True
+            owner[kid] = p["user_id"]
+        elif ev.get("type") == "key.revoke" and p.get("key_id") in owner:
+            users[owner[p["key_id"]]]["keys"][p["key_id"]] = False
+    for u in users.values():
+        u["live"] = any(u["keys"].values())
+    return users

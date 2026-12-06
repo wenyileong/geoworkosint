@@ -197,3 +197,18 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 /* map view over an offline basemap */
 .geomap { width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid var(--line, #e5e7eb); }
 .geomap .maplibregl-popup-content { white-space: pre-line; font-size: 12px; color: #1f2937; }
+
+/* claims and claims map (Phase 8) */
+.claim { border-top: 1px solid var(--line, #e5e7eb); padding-top: 8px; margin-top: 8px; }
+.claims-map { display: block; font-family: system-ui, sans-serif; font-size: 11px; }
+.claims-map .edge { stroke: #64748b; stroke-width: 1; }
+.claims-map .edge.dashed { stroke-dasharray: 4 3; }
+.claims-map .node rect { fill: #f8fafc; stroke: #475569; }
+.claims-map .node.gone rect { stroke-dasharray: 3 2; opacity: .75; }
+.claims-map .node.k-evidence rect { fill: #f4efe3; }
+.claims-map .node.k-model_run rect { fill: #e3ecf7; }
+.claims-map .node.k-claim rect { fill: #e6f2e6; }
+.claims-map .node.k-review rect { fill: #fbeedd; }
+.claims-map .node.k-report rect { fill: #efe6f5; }
+.claims-map text { fill: #1e293b; }
+.claims-map text.mono { font-family: ui-monospace, Consolas, monospace; font-size: 10px; fill: #475569; }

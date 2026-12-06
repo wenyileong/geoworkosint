@@ -116,7 +116,8 @@ def record_model_run(case, post: Posterior, *, parents: list[str], diagnostics: 
     summary = summarise(post)
     params = {"model_run_id": run["id"], "engine_version": ENGINE_VERSION, "posterior_sha256": run["posterior_sha256"],
               "regions": [{"level": r["level"], "area_m2": r["area_m2"]} for r in summary["regions"]],
-              "flags": list((diagnostics or {}).get("flags", []))}
+              "flags": list((diagnostics or {}).get("flags", [])),
+              "modules": [f"{c.module.name} {c.module.version}" for c in post.constraints]}
     ev = case.derive_many(list(parents), outputs, {"name": "geoworkosint.infer", "version": ENGINE_VERSION,
                                                     "binary_sha256": None, "args": []},
                           params=params, justification=justification or "model run", event_id=event_id)

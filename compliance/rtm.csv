@@ -10,7 +10,7 @@ R-008,F9,Time-stamp tokens,Failures of independent time attestation must be visi
 R-009,F10,Transparency log,The record must be verifiable by a third party without trusting the application,LEDGER-10,T-VERIFY-001;T-VERIFY-002,Implemented,Design follows the SCITT pattern of signed statements and receipts
 R-010,F13,Merkle tree,Checkpoint roots must follow a published Merkle hashing scheme so that inclusion can be proved,LEDGER-04,T-LEDGER-010,Implemented,
 R-011,F12,Canonicalisation,Identical record content must always produce identical hashes,LEDGER-01,T-LEDGER-011,Implemented,
-R-012,F5,Retention of unused material,Rejected and unused material must be retained and listed for disclosure,VAULT-06;EXPORT-05,T-VAULT-005,Planned,Only the vault part is tested in Phase 1
+R-012,F5,Retention of unused material,Rejected and unused material must be retained and listed for disclosure,VAULT-06;EXPORT-05,T-VAULT-005;T-EXPORT-003,Implemented,Vault part Phase 1; disclosure schedule Phase 8
 R-013,F5,Retention of unused material,Removal of material must be justified and recorded,VAULT-06,T-VAULT-006,Implemented,
 R-014,F4,Validation,Each method must have documented validation evidence,GOV-04,T-GOV-004,Verified,
 R-015,F4,Quality records,Requirements must be traceable to features and tests,GOV-01,T-GOV-001;T-GOV-002,Verified,
@@ -18,17 +18,17 @@ R-016,F3,Analysis and interpretation,Records used in analysis must have a define
 R-017,F4,Quality records,Third-party components and their licences must be recorded and controlled,GOV-02,T-GOV-003,Verified,
 R-018,F1,Digital security,Threats to the integrity and confidentiality of the investigation must be identified and mitigated,GOV-03,T-GOV-007,Verified,
 R-019,F4,Competence and governance,Development practice for software used in forensic work must be documented,GOV-06,T-GOV-008,Verified,
-R-020,F6,s 90A,Exports must document that the producing computer system was in ordinary use and in proper working order,EXPORT-04;LEDGER-07,T-LEDGER-012,Planned,Depends on incident and configuration events in the ledger
+R-020,F6,s 90A,Exports must document that the producing computer system was in ordinary use and in proper working order,EXPORT-04;LEDGER-07,T-LEDGER-012;T-EXPORT-002,Implemented,Supporting statement drawn from incident configuration and key events; a draft for the responsible signatory
 R-021,F2,Acquisition,Acquisition must record the method tool version and parameters used,ACQ-01;EXTRACT-01,T-ACQ-001;T-EXTRACT-001,Implemented,
 R-022,F2,Acquisition,Derived material must be linked to its source and the transformation applied,VAULT-05;EXTRACT-02,T-VAULT-007;T-EXTRACT-002,Implemented,
 R-023,F11,Content credentials,Provenance manifests on ingested media must be read and their validation state recorded,EXTRACT-03;EXTRACT-05,T-EXTRACT-002;T-EXTRACT-005,Implemented,
 R-024,F3,Analysis and interpretation,Embedded metadata must be recorded with its source and reliability rather than treated as fact,EXTRACT-03;EXTRACT-04,T-EXTRACT-003;T-EXTRACT-004,Implemented,
 R-025,F4,Validation,Analytical results must state uncertainty and be reproducible,INFER-01;INFER-04;INFER-06;MOD-02,T-MOD-004;T-INFER-001;T-INFER-003;T-INFER-005;T-RUN-001,Implemented,
-R-026,F4,Review,Findings must be reviewed by a second competent person before being finalised,REVIEW-01,T-REVIEW-001,Planned,Phase 8
-R-027,F7,Export,Exports must carry metadata in a form a tribunal can ingest,EXPORT-01;REPORT-01,T-EXPORT-001;T-REPORT-001,Planned,Phase 8
-R-028,F8,Data protection,Processing of personal data must have a recorded lawful basis retention limits and redaction,DP-01;VAULT-07,,Planned,
+R-026,F4,Review,Findings must be reviewed by a second competent person before being finalised,REVIEW-01,T-REVIEW-001;T-REVIEW-002,Implemented,Phase 8; the standalone verifier checks the rule from the ledger
+R-027,F7,Export,Exports must carry metadata in a form a tribunal can ingest,EXPORT-01;REPORT-01,T-EXPORT-001;T-REPORT-001,Implemented,Phase 8; tribunal index is generic and must be checked against the tribunal's protocol
+R-028,F8,Data protection,Processing of personal data must have a recorded lawful basis retention limits and redaction,DP-01;VAULT-07,T-DP-001;T-DP-002;T-VAULT-008,Planned,Phase 9; tests named in advance
 R-029,F1,Investigator wellbeing,Graphic material must be shielded by default and access to it recorded,SAFE-01;MEDIA-06;MEDIA-07,T-SAFE-001;T-UI-006,Implemented,Phase 5
-R-030,F9,Time-stamp tokens,Independent time attestation should not depend on a single authority,LEDGER-05B,,Planned,OpenTimestamps planned for Phase 9
+R-030,F9,Time-stamp tokens,Independent time attestation should not depend on a single authority,LEDGER-05B,T-LEDGER-014,Planned,OpenTimestamps planned for Phase 9; test named in advance
 R-031,F5,Retention and schedules,A schedule of all material held and how each item was used must be producible on demand,INV-01;INV-02,T-INV-001;T-INV-002,Implemented,
 R-032,F1,Chain of custody,Each transfer of custody must be recorded attributed and verifiable at both ends,CUSTODY-01;CUSTODY-05;CUSTODY-06,T-CUSTODY-001;T-CUSTODY-005,Implemented,
 R-033,F2,Preservation,Moving or copying material must not alter it and must be checked before the copy is relied upon,CUSTODY-02;CUSTODY-04,T-CUSTODY-002;T-CUSTODY-004;T-CUSTODY-006,Implemented,
@@ -55,3 +55,5 @@ R-053,F4,Validation,Acoustic analyses must contain the truth within their stated
 R-054,F4,Validation,A recorded analysis must be reproducible from the case alone and a change of code must be reported as such,INFER-08,T-INFER-008,Implemented,Integration review after Phase 6
 R-055,F4,Validation,Modules must work together in one analysis without one module silently reading another's observations,INFER-01;INFER-08;UI-06;MOD-06,T-INT-001,Implemented,Integration review after Phase 6
 R-056,F4,Validation,Doppler analyses must contain the truth within their stated uncertainty on synthetic passes and state their ephemeris and oscillator limitations,ORBIT-01;MOD-07;SIM-05,T-ORBIT-001;T-MOD-009;T-CAL-005,Implemented,Phase 7 exit gate
+R-057,F3,Interpretation,Findings must be stated in words of a fixed scale tied to stated probabilities and traceable to the evidence through recorded events,REASON-01;REASON-02;UI-07,T-REASON-001;T-REASON-002;T-REASON-003;T-UI-008,Implemented,Phase 8
+R-058,F4,Validation,A complete case must be exportable and verifiable on another machine without the software that produced it,EXPORT-01;REPORT-01,T-EXIT-003,Implemented,Phase 8 exit gate; checking by a person other than the builder is for the project owner to arrange
