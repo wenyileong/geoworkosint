@@ -160,6 +160,7 @@ def build_case(case, seed: int = 1, *, sync_error_s: float = 0.0, workdir: str |
     from ..report import record_summary
     truth = plan(seed)
     work = Path(workdir or tempfile.mkdtemp(prefix="gwo-ac-e2e-"))
+    work.mkdir(parents=True, exist_ok=True)
     videos = render(truth, seed)
     frame = LocalFrame(CENTRE)
     rng = _rng("acoustic_e2e_survey", seed)

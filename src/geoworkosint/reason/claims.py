@@ -48,10 +48,12 @@ class ClaimError(ValueError):
 # --------------------------------------------------------------------------- reading the case
 def _objects_by_role(case_dir, role: str) -> list[tuple[dict, dict]]:
     """(event, output) pairs for objects of a role, in ledger order."""
+    events = load_events(case_dir)
+    gone = {i["sha256"] for ev in events if ev["type"] == "tombstone" for i in ev.get("inputs") or []}
     out = []
-    for ev in load_events(case_dir):
+    for ev in events:
         for o in ev.get("outputs") or []:
-            if o.get("role") == role:
+            if o.get("role") == role and o["sha256"] not in gone:
                 out.append((ev, o))
     return out
 

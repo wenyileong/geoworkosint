@@ -70,7 +70,7 @@ class LedgerStore:
     @property
     def con(self) -> sqlite3.Connection:
         if self._con is None:
-            raise LedgerError("ledger is not connected")
+            raise LedgerError("ledger is not connected: the case has been closed (for example after a hand-off); open it again to continue")
         return self._con
 
     @contextmanager

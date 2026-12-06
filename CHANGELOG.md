@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.1 (integration review after Phase 8; build plan revised)
+
+The phases were exercised together rather than one at a time: an image case (M1 to M3) and a sound case (M4) with solar, terrain and Doppler runs added; claims through review; reports and bundles of every profile; whole-case hand-off by folder and by file with review continued in the receiving case; single-object transfers; removal of run records after claims rested on them; key revocation; anchored ledgers in bundles; every interface page in both languages and both reading modes; and the command-line entry points.
+
+- Fixed: a case report, and so every export bundle, failed once any record of a model run had been removed (tombstoned). Reports now state what was removed and at which event, omit the figure when the posterior is gone, and record reproduction as "not possible" instead of stopping.
+- Fixed: in the report, the list of withdrawn claims reused the name of the record of removed objects.
+- Fixed: a case with nothing yet analysed could not be reported or exported, because the report's event had no inputs. Such a report now rests on every live object; an empty case is refused with a clear message.
+- Changed: claims, reviews and reports can no longer be tombstoned (a claim is withdrawn instead), so the review record and set-aside reasoning stay whole; claim, review and run readers skip removed objects.
+- Added: `verify_bundle(..., tsa_roots=...)` and `--tsa-root` with `--bundle`, so time-stamp anchors in a bundle can be checked; the bundle's verifier README explains where the root certificate should come from.
+- Improved messages: a file given to `--bundle` (such as a case hand-off file) is explained; using a closed case says it was closed; the legacy `geometry` generator says it predates the inference engine instead of raising `KeyError`.
+- Fixed: the synthetic case builders failed when their work folder did not exist yet; `geoworkosint-compliance --help` was read as a repository path; `python -m geoworkosint.ui.server` did nothing.
+- Interface: the claims map shows readable labels instead of internal action names; the local server no longer prints tracebacks when a browser closes a connection early.
+- Tests: `tests/test_integration_review2.py` (T-REPORT-002, T-REASON-004, T-INT-002 and further T-EXPORT-001 cases).
+- Build plan revised (version 0.2): M6 transport tracks was in the module table but in no phase and is now work package 9.6; Phase 9 adds supply-chain tooling, nightly fuzzing, interface write workflows and installed method cards; design constraints for redaction, roles, cross-case reasoning and the two bundle functions are recorded; outcomes of decisions D1, D2, D6 and D7 and the as-built repository layout are noted. Compliance register: features MOD-08, PLAT-01 to PLAT-04, LEDGER-11, UI-08, GOV-07 to GOV-09, VAL-01 and VAL-02; requirements R-059 to R-064, with Phase 9 tests named in advance.
+
 ## 0.10.0 (Phase 8: reasoning, review, reporting and export)
 
 - `geoworkosint.reason` (REASON-01, REASON-02): claims as immutable, versioned records stored as derivatives of the model runs (and any reference layer) they rest on, in the words of a fixed confidence scale (remote chance, unlikely, realistic possibility, likely, highly likely, almost certain) with gaps between the bands. The scale is recorded once in each case's ledger. A claim's band must contain the probability of its computed basis: a credible region, or the posterior probability inside a reference layer. Withdrawn claims stay in the case as abandoned hypotheses. `claims_map` draws the path from evidence to claims and reviews from the ledger's events.

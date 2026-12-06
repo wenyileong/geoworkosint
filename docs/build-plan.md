@@ -1,8 +1,8 @@
 # OSINT Geolocation Workbench: Detailed Build Plan
 
 **Working title:** Geolocation Workbench (module of `research-suite-core`)
-**Version:** 0.1 (planning draft)
-**Date:** 5 December 2026
+**Version:** 0.2 (revised after the integration review following Phase 8; software at 0.10.1)
+**Date:** 5 December 2026; revised 6 December 2026
 **Scope:** Evidence-grade geolocation and chronolocation workflows (metadata extraction, bearings and resection, sun and shadow, terrain, acoustic multilateration, Doppler / FDOA) with a compliant, verifiable audit trail.
 **Out of scope for this version:** any real case or real dataset. All development and validation in this plan use synthetic data with known ground truth.
 
@@ -32,6 +32,7 @@
 11. Risk register
 12. Open decisions
 13. Reference list
+14. Plan revision after Phase 8 (December 2026)
 
 ---
 
@@ -355,6 +356,8 @@ The `simulate` method is mandatory: no module is accepted without the ability to
 - Settings: every configuration change is a ledger event.
 - User interface: desktop application (PySide6) launched from the suite's exe launcher, with an at-a-glance case dashboard and guided workflows matching the lifecycle stages.
 
+*As built (to 0.10.1):* the interface is a local browser interface on the loopback address (UI-01; decision D2 below), launched from the suite's launchers, and it is read-only: case actions (recording measurements, claims, reviews, exports) are Python calls. Write workflows behind roles are planned (UI-08, PLAT-01). Signing keys are passphrase-protected key files; the operating system's credential store is planned (PLAT-02). Encryption, backup and data-protection tooling are not yet built (Phase 9).
+
 ### 5.9 Reference geodata
 
 *Added in December 2026, after Phase 3.* Maps, elevation models and gazetteers are not evidence of what happened, but analyses depend on them: a landmark's position, a land mask or a road network changes the answer. They are therefore handled with the same discipline as evidence. A reference layer is a file in the case vault, recorded in the ledger with its source, licence, retrieval date and version, and every use of it in a model run is recorded.
@@ -447,6 +450,8 @@ Mandatory fields for every observation: `uncertainty`, `derived_from`, `operator
 
 Proposed as a package inside `research-suite-core` (or a sibling repository that the suite launcher discovers).
 
+*As built:* a sibling repository, `geoworkosint` (decision D1). The layout differs from the proposal below: the package is `src/geoworkosint/` with `vault.py`, `ledger.py`, `case.py`, `custody.py`, `inventory.py`, `acquire.py`, `anchor.py`, `keys.py` and `compliance.py` as modules rather than packages; `extract/`, `media/`, `geo/`, `geodata/`, `modules/`, `infer/`, `reason/`, `report/`, `sim/` and `ui/` (a local web interface, not PySide6) as packages; the standalone verifier is a separate package, `src/geoworkosint_verifier/`, which export bundles copy; tests are a flat `tests/` folder of phase and integration files; and there is no `platform/` package yet. Method cards live in `compliance/method_cards/` and are not yet installed with the package (GOV-09).
+
 ```
 geoworkbench/
 ├─ compliance/
@@ -509,6 +514,8 @@ Because no real data is in scope, validation rests on **synthetic ground truth**
 | Calibration | Credible regions contain the truth at their nominal rate (eg 95% regions contain truth in 93% to 97% of 1,000 runs) | Per module release |
 | Reproducibility | The same case re-run on a clean machine produces identical posterior hashes | Per release |
 | End-to-end | Full synthetic case from acquisition to verified export | Per release |
+
+*Status after Phase 8:* unit, tamper, calibration and end-to-end tests run on every commit on Linux and Windows; property-based tests (Hypothesis) cover the ledger, primitives and geodesy; reproducibility is checked by re-running recorded model runs from the case alone and by verifying an exported bundle on a clean Windows machine in CI. Nightly fuzzing is not yet in place (GOV-08, Phase 9).
 
 ### 8.3 Tool-upgrade protocol
 
@@ -658,8 +665,14 @@ Effort is given as relative size (S, M, L, XL) rather than dates, because AI-ass
 | 9.3 | Roles, per-case encryption, backup and restore | Platform hardening |
 | 9.4 | Data-protection tooling (DPIA template, retention, redaction) | `platform.dp` |
 | 9.5 | Independent security review | Report and remediation |
+| 9.6 | M6 transport-tracks module (added after Phase 8: it was in the module table but in no phase) | `modules.m6_tracks`, simulator, calibration, method card |
+| 9.7 | Supply chain: hashed lockfile, CycloneDX bill of materials, signed release statement (section 10, rule 6) | Release tooling |
+| 9.8 | Nightly fuzzing of parsers, workers and bundle and archive import (section 8.2) | Fuzzing workflow |
+| 9.9 | Write workflows in the interface behind roles; method cards installed with the package | UI-08, GOV-09 |
 
-**Exit gate:** security review findings closed or accepted with justification.
+**Exit gate:** security review findings closed or accepted with justification; M6 calibrated on synthetic tracks; a release built from the lockfile with its bill of materials and signed statement.
+
+**Design constraints carried into Phase 9 from the integration review.** (a) Claims, reviews and reports are never tombstoned (the case refuses it): redaction of personal data in them (9.4) must be done by a superseding version and access control, not removal, so set-aside reasoning stays disclosable. (b) Removing other records is allowed; reports and bundles then say what was removed and when, and runs whose records are gone are reported as not reproducible. (c) After approval any holder of a live key may currently finalise a claim; roles (9.3) should limit this to the author or the case lead, and never the approving reviewer. (d) A claim or model run sent to another case with `custody.transfer_objects` arrives as an ordinary object; to rest a claim on it there, the run must be recorded again in that case (reproduction gives the same posterior hash). (e) `custody.export_bundle` (whole-case hand-off file) and `report.export_bundle` (disclosure-ready bundle for a recipient) share a name; the interface and documentation should keep them apart, and a rename may be considered before 1.0.
 
 ### Phase 10: External validation (size L)
 
@@ -669,7 +682,7 @@ Effort is given as relative size (S, M, L, XL) rather than dates, because AI-ass
 | 10.2 | Validation report assembled from RTM, method cards, calibration results | Validation dossier |
 | 10.3 | Methodology paper for peer review | Manuscript |
 
-**Exit gate:** validation dossier sufficient to support expert evidence on the methods (subject to jurisdiction-specific review).
+**Exit gate:** validation dossier sufficient to support expert evidence on the methods (subject to jurisdiction-specific review). The "someone other than the builder" check from the Phase 8 exit gate should be done no later than 10.1, by the independent testers if not before.
 
 ### Dependency summary
 
@@ -728,6 +741,8 @@ AI-assisted coding is efficient for this project's glue, user interface and data
 | D6 | Confidence vocabulary | Adopt an existing verbal scale; define own | Define own, with published mapping to probability bands |
 | D7 | Basemap source | User-supplied offline file; configured online tile server | Offline file (PMTiles or MBTiles) by default; online sources only as a logged configuration, never a commercial service whose terms forbid caching |
 
+*Outcomes to Phase 8:* D1 sibling repository, as recommended. D2 a local browser interface instead of PySide6, served on the loopback address with a session token and a strict content security policy; a desktop shell may wrap it later. D6 adopted a scale modelled on the UK Professional Head of Intelligence Assessment's probability yardstick (six words, gaps between bands), recorded in each case's ledger, rather than a wholly new vocabulary: readers who know the yardstick read it correctly. D7 offline MBTiles, as recommended. D3, D4 and D5 remain open for production use.
+
 ---
 
 ## 13. Reference list
@@ -761,3 +776,21 @@ Peer-reviewed and scholarly background (for method cards)
 - C Ashton and others, 'The Search for MH370' (2015) 68 *Journal of Navigation* 1 (open access).
 - S Davey and others, *Bayesian Methods in the Search for MH370* (Springer 2016) (open access, CC BY-NC 4.0).
 - R Ghioni, M Taddeo and L Floridi, 'Open source intelligence and AI: a systematic review of the GELSI literature' (2024) 39 *AI & Society* 1827.
+
+---
+
+## 14. Plan revision after Phase 8 (December 2026)
+
+An integration review after Phase 8 exercised the phases together rather than one at a time: a case built from synthetic images (M1 to M3) and another from synthetic sound (M4) with solar, terrain and Doppler runs added; claims taken through review; reports and bundles of every profile; hand-off of a whole case by folder and by file and continued review in the receiving case; transfer of single objects between cases; removal of run records after claims had been made on them; key revocation; anchored ledgers in bundles; every interface page in both languages and both reading modes; and the command-line entry points. Defects found and fixed (0.10.1):
+
+- a report, and so every export bundle, failed once any record of a run had been removed; reports now say what was removed and when, and record reproduction as not possible;
+- the report variable for withdrawn claims shadowed the record of removed objects;
+- a case with nothing yet analysed could not be reported or exported (the report event needs inputs);
+- claims, reviews and reports could be tombstoned, which would have broken the review record; they are now kept, and readers skip removed objects;
+- the bundle verifier could not check time-stamp anchors (no way to supply the authority's root);
+- a hand-off file given to the bundle verifier produced a misleading message; a closed case gave "ledger is not connected";
+- the synthetic case builders failed when given a work folder that did not yet exist; the legacy geometry generator failed with a bare `KeyError` in the engine;
+- `geoworkosint-compliance --help` was read as a repository path; `python -m geoworkosint.ui.server` did nothing;
+- the claims map showed internal action names; the local server printed tracebacks when a browser closed a connection early.
+
+Plan changes: M6 (transport tracks) was in the module table but in no phase, so it is now work package 9.6; Phase 9 gains supply-chain tooling (9.7), nightly fuzzing (9.8) and interface write workflows with method cards installed (9.9); the design constraints above carry into Phase 9; the outcomes of decisions D1, D2, D6 and D7 are recorded; and new features (MOD-08, PLAT-01 to PLAT-04, LEDGER-11, UI-08, GOV-07 to GOV-09, VAL-01 and VAL-02) and requirements (R-059 to R-064) are in the compliance register, with Phase 9 tests named in advance.

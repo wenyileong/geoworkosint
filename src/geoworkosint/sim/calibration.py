@@ -218,6 +218,9 @@ def scenario_constraints(sc: Scenario):
 
 def infer_any(sc: Scenario, priors=None, **kw):
     from ..infer import infer
+    if "region" not in sc.truth:
+        raise ValueError(f"'{sc.generator}' scenarios predate the inference engine and are fitted with fit_scenario; "
+                         "use the 'combined' generator for geometry with the engine")
     reg = sc.truth["region"]
     centre = GeoPoint(float(reg["lat_deg"]), float(reg["lon_deg"]))
     return infer(centre, float(reg["half_width_m"]), scenario_constraints(sc), priors, **kw)

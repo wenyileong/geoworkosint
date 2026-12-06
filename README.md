@@ -20,7 +20,7 @@ The full design is in [`docs/build-plan.md`](docs/build-plan.md). Development an
 | 6 | Acoustic module | Complete (0.8.0) |
 | 7 | Doppler and orbital module | Complete (0.9.0) |
 | 8 | Reasoning, review, reporting and export | Complete (0.10.0); exit gate needs checking by a second person |
-| 9 | Hardening | Next |
+| 9 | Hardening, M6 transport tracks, supply chain | Next (plan revised after the integration review, 0.10.1) |
 | 10 | External validation | Planned |
 
 ## Repository layout

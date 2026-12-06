@@ -547,11 +547,15 @@ def verify_reviews(events: list[dict[str, Any]], state: dict[str, Any], read: An
 BUNDLE_FORMAT = "geoworkosint/export-bundle/v1"
 
 
-def verify_bundle(bundle_dir: Path | str) -> Report:
+def verify_bundle(bundle_dir: Path | str, tsa_roots: list[Any] | None = None) -> Report:
     """Check an export bundle: its manifest, the ledger it carries, the inclusion proofs, the objects
     supplied and the four-eyes rule. Objects the manifest lists as withheld may be absent."""
     bundle_dir = Path(bundle_dir)
     report = Report(str(bundle_dir))
+    if bundle_dir.is_file():
+        report.add(FAIL, "bundle-is-file", "this is a file, not a bundle folder: unzip an export bundle first; a case hand-off file "
+                                           "is not an export bundle and is checked by importing it")
+        return report
     mpath = bundle_dir / "manifest.json"
     if not mpath.is_file():
         report.add(FAIL, "no-manifest", "manifest.json is missing")
@@ -580,7 +584,7 @@ def verify_bundle(bundle_dir: Path | str) -> Report:
     if not events:
         report.add(FAIL, "no-ledger", "the bundle carries no ledger")
         return report
-    state = verify_events(events, report)
+    state = verify_events(events, report, tsa_roots)
     led = manifest.get("ledger") or {}
     if state["case_id"] != manifest.get("case_id"):
         report.add(FAIL, "case-mismatch", "the ledger belongs to a different case than the manifest names")
@@ -818,7 +822,7 @@ def main(argv: list[str] | None = None) -> int:
 
         for path in args.tsa_root:
             roots.append(x509.load_pem_x509_certificate(Path(path).read_bytes()))
-    report = verify_bundle(args.case_dir) if args.bundle else verify_case(args.case_dir, args.witness, roots)
+    report = verify_bundle(args.case_dir, roots) if args.bundle else verify_case(args.case_dir, args.witness, roots)
     print(report.to_text())
     if args.json:
         Path(args.json).write_text(report.to_json(), encoding="utf-8")

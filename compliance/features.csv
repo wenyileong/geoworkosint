@@ -94,3 +94,15 @@ UI-06,interface,6,Implemented,Workbench and calibration offer every scenario gen
 ORBIT-01,analysis,7,Implemented,Satellite states from two-line elements through Skyfield and SGP4 in ITRS with validated elements and range rates checked against Skyfield
 MOD-07,analysis,7,Implemented,M5 Doppler module: received frequencies and frequency differences with oscillator offset and drift and along-track ephemeris errors integrated out and at most one gross reading
 SIM-05,simulation,7,Implemented,Doppler scenarios: invented satellites and passes with hidden oscillator offsets drifts ephemeris errors and optional formation FDOA
+MOD-08,analysis,9,Planned,M6 transport-tracks module: aircraft or vessel track files give a spatio-temporal corridor constraint with its own simulator calibration and method card
+PLAT-01,platform,9,Planned,Roles (investigator reviewer case lead auditor read-only) enforced on case actions including who may finalise a reviewed claim
+PLAT-02,platform,9,Planned,Signing keys held in the operating system credential store with rotation
+PLAT-03,platform,9,Planned,Encrypted backup and verified restore of a case
+PLAT-04,platform,9,Planned,Optional server mode with a database and object-lock storage
+LEDGER-11,ledger,9,Planned,Optional SCITT-compatible transparency service issuing receipts on events
+UI-08,interface,9,Planned,"Write workflows in the interface (record measurements, claims and reviews) behind roles and the local token"
+GOV-07,governance,9,Planned,Supply chain: hashed lockfile CycloneDX software bill of materials and a signed release statement per release
+GOV-08,governance,9,Planned,Nightly fuzzing of parsers workers and bundle and archive import
+GOV-09,governance,9,Planned,Method cards installed with the package so installed copies cite them by hash
+VAL-01,validation,10,Planned,Blind synthetic trials by independent testers with a trial report
+VAL-02,validation,10,Planned,Validation dossier assembled from the RTM method cards and calibration results

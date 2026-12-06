@@ -412,9 +412,12 @@ def run_all(root: Path) -> Report:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-    root = Path(args[0]) if args else Path.cwd()
-    report = run_all(root)
+    import argparse
+    ap = argparse.ArgumentParser(prog="geoworkosint-compliance",
+                                 description="Check the compliance register (frameworks, features, RTM, threats, method cards).")
+    ap.add_argument("repo", nargs="?", default=".", help="the repository root (default: the current folder)")
+    args = ap.parse_args(sys.argv[1:] if argv is None else argv)
+    report = run_all(Path(args.repo))
     for finding in report.findings:
         print(finding)
     print(f"{len(report.errors)} error(s), {len(report.warnings)} warning(s)")

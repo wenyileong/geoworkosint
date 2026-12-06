@@ -896,7 +896,7 @@
       const title = svg("title"); title.textContent = n.id + " · #" + n.seq; g.appendChild(title);
       g.appendChild(svg("rect", { x, y, width: W, height: H, rx: 4 }));
       const a = svg("text", { x: x + 6, y: y + 16 }); a.textContent = t("kind." + n.kind) + (n.status ? ": " + t("claim.status." + n.status) : n.outcome ? ": " + t("review." + n.outcome) : "");
-      const b = svg("text", { x: x + 6, y: y + 32, class: "mono" }); b.textContent = String(n.label).slice(0, 16) + " · " + n.id.slice(0, 8);
+      const b = svg("text", { x: x + 6, y: y + 32, class: "mono" }); b.textContent = (["claim", "review", "model_run"].includes(n.kind) ? "" : String(n.label).slice(0, 16) + " · ") + n.id.slice(0, 8);
       g.append(a, b); root.appendChild(g);
     });
     card.appendChild(el("div", { class: "table-wrap" }, [root]));

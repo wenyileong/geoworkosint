@@ -13,6 +13,9 @@ from collections import defaultdict
 
 from ..inventory import load_events
 
+ACTION_WORDS = {"claim.create": "created", "claim.draft": "revised", "claim.under_review": "sent for review",
+                "claim.final": "made final", "claim.withdrawn": "withdrawn", "review.approved": "approval",
+                "review.changes_requested": "challenge", "review.rejected": "rejection", "review.response": "author's answer"}
 RUN_MEMBERS = ("observation_set", "constraint_set", "posterior", "credible_region", "diagnostics")
 
 
@@ -48,7 +51,7 @@ def claims_map(case_dir, *, everything: bool = False) -> dict:
         else:
             targets = outs
             for o in outs:
-                label = p.get("original_name") if et == "ingest" else (p.get("action") or o.get("role"))
+                label = p.get("original_name") if et == "ingest" else ACTION_WORDS.get(p.get("action"), p.get("action") or o.get("role"))
                 n = {"id": o["sha256"], "kind": _kind(o.get("role", ""), et), "role": o.get("role"), "event_id": ev["event_id"],
                      "seq": ev["seq"], "label": str(label or o.get("role"))}
                 if o.get("role") == "claim":

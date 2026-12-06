@@ -49,6 +49,7 @@ The band is a coarsening of a probability, not an added uncertainty. A probabili
 - A claim without a computed basis carries only its author's judgement; review is then the only check.
 - A reviewer can approve carelessly. The record shows who approved and what they challenged, not how hard they looked.
 - A report reproduces each run only when written with reproduction on; the preview in the interface does not re-run models and says so.
+- Records a run rests on may be removed after a claim is made (for example for data protection). The claim stands, the report says what was removed and when, and the run can no longer be reproduced.
 - A standard bundle withholds objects the report does not rely on; their existence is visible in the ledger, but their content is not supplied. Use the disclosure profile where everything must be supplied.
 - The section 90A statement is a draft drawn from the ledger. It is not the certificate, cannot attest to the computer's operation beyond what was recorded, and must be adopted by a responsible person; the tribunal index is generic and must be checked against the tribunal's own protocol.
 
@@ -66,3 +67,4 @@ The band is a coarsening of a probability, not an added uncertainty. A probabili
 ## Change history
 
 - 2026-12-05: first version (Phase 8).
+- 2026-12-06: claims, reviews and reports can no longer be removed; reports and bundles state which run records were removed, and when; bundle anchors can be checked against a supplied root (0.10.1).

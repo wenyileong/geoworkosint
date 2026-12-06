@@ -326,5 +326,10 @@ The verifier checks that:
 4. every claim marked final was approved by a person other than its author.
 
 Objects listed as withheld are named in the ledger but not supplied; their absence is reported, not treated as an
-error. The verifier's exit status is 0 for PASS, 2 for WARN and 1 for FAIL.
+error. If the ledger carries time-stamps (anchors), give the time-stamping authority's root certificate, obtained
+from the authority itself rather than from this bundle, so that they can be checked:
+
+    python -m geoworkosint_verifier --bundle .. --tsa-root AUTHORITY_ROOT.pem
+
+The verifier's exit status is 0 for PASS, 2 for WARN and 1 for FAIL.
 """

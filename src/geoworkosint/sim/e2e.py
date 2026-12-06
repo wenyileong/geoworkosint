@@ -187,6 +187,7 @@ def build_case(case, seed: int = 1, *, workdir: str | Path | None = None) -> dic
     truth = _pick(seed, centre)
     tiff, dem_fine = _dem(spec, float(spec["truth_step_m"]))
     work = Path(workdir or tempfile.mkdtemp(prefix="gwo-e2e-"))
+    work.mkdir(parents=True, exist_ok=True)
     files = {"panorama.png": render_panorama(truth, dem_fine, centre), "shadow.png": render_shadow(truth)[0],
              "synthetic_dem.tif": tiff,
              "landmarks.json": json.dumps({"note": "invented survey of four landmarks (synthetic)", "landmarks": truth.landmarks},

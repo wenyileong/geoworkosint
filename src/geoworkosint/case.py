@@ -34,6 +34,9 @@ from .ledger import LedgerError, LedgerStore
 from .vault import IntegrityError, StoredObject, Vault
 
 
+KEPT_ROLES = frozenset({"claim", "review", "report"})   # never tombstoned (P9, EXPORT-05)
+
+
 class CaseError(Exception):
     pass
 
@@ -300,6 +303,11 @@ class Case:
         status = self.object_status(sha256)
         if status != "live":
             raise CaseError(f"object {sha256} is {status}, so it cannot be tombstoned")
+        roles = {o.get("role") for ev in self.store.events() if ev["type"] == "derive"
+                 for o in ev["outputs"] if o["sha256"] == sha256}
+        if roles & KEPT_ROLES:
+            raise CaseError(f"a {sorted(roles & KEPT_ROLES)[0]} is part of the reasoning record and is kept: withdraw a claim "
+                            "instead of removing it, so that set-aside reasoning stays disclosable")
         event = self._append("tombstone", inputs=[{"sha256": sha256, "role": "removed"}],
                              params={"authorised_by": authorised_by}, justification=justification)
         self.vault.remove(sha256)

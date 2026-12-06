@@ -241,11 +241,22 @@ def build(case, *, reproduce: bool = False) -> dict:
     reproduced = {}
     if reproduce:
         from ..infer.reproduce import reproduce_model_run
-        for ev in load_events(case.case_dir):
+        evs = load_events(case.case_dir)
+        removed = {i["sha256"] for ev in evs if ev["type"] == "tombstone" for i in ev.get("inputs") or []}
+        for ev in evs:
             for o in ev.get("outputs") or []:
-                if o.get("role") == "model_run":
+                if o.get("role") != "model_run":
+                    continue
+                lost = [x for x in [*(ev.get("inputs") or []), *ev["outputs"]] if x["sha256"] in removed]
+                if lost:
+                    reproduced[o["sha256"]] = "not possible: records it needs were removed"
+                    continue
+                try:
                     reproduced[o["sha256"]] = reproduce_model_run(case, o["sha256"])["outcome"]
+                except Exception as exc:  # recorded in the report rather than stopping it
+                    reproduced[o["sha256"]] = f"not possible: {exc}"[:200]
     events = load_events(case.case_dir)
+    removed_at = {i["sha256"]: ev["seq"] for ev in events if ev["type"] == "tombstone" for i in ev.get("inputs") or []}
     head = events[-1]
     create = events[0]
     title = (create.get("params") or {}).get("title") or case.case_id
@@ -276,7 +287,7 @@ def build(case, *, reproduce: bool = False) -> dict:
     cl = list_claims(case.case_dir)
     history = _history(case.case_dir)
     live = [c for c in cl if c["status"] != "withdrawn"]
-    gone = [c for c in cl if c["status"] == "withdrawn"]
+    withdrawn = [c for c in cl if c["status"] == "withdrawn"]
     B += [("h2", "3. Claims")]
     if not cl:
         B.append(("p", "No claims have been made in this case."))
@@ -302,11 +313,11 @@ def build(case, *, reproduce: bool = False) -> dict:
             B.append(("table", ["Claim version", "Reviewer", "Outcome", "Challenge", "Response", "Event"], rows))
         elif c["status"] != "final":
             B.append(("p", "Not yet reviewed. A claim is final only after another person has approved it."))
-    if gone:
+    if withdrawn:
         B += [("h3", "Withdrawn claims and abandoned hypotheses"),
               ("p", "These were considered and set aside. They are kept in the case and listed here so that the reasoning can be followed."),
               ("table", ["Statement", "Band", "Reason", "Event"],
-               [[c["statement"], scale.WORDS[c["confidence_band"]], c.get("justification") or "", str(c["seq"])] for c in gone])]
+               [[c["statement"], scale.WORDS[c["confidence_band"]], c.get("justification") or "", str(c["seq"])] for c in withdrawn])]
 
     # runs
     runs = [(ev, o) for ev in events for o in ev.get("outputs") or [] if o.get("role") == "model_run"]
@@ -315,28 +326,46 @@ def build(case, *, reproduce: bool = False) -> dict:
         B.append(("p", "No model runs are recorded in this case."))
     run_rows = []
     for ev, o in runs:
+        roles = {x["role"]: x["sha256"] for x in ev["outputs"]}
+        removed = {r: removed_at[sha] for r, sha in roles.items() if sha in removed_at}
+        if "model_run" in removed:
+            B += [("h3", f"Run recorded at event {ev['seq']} (removed)"),
+                  ("p", f"The run's record was removed at event {removed['model_run']}; the ledger keeps its hash "
+                        f"{_short(o['sha256'])}, but its content is no longer available.")]
+            run_rows.append([f"event {ev['seq']}", "(removed)", "", "", reproduced.get(o["sha256"], "not possible: record removed")])
+            continue
         rec = json.loads(vault.read_verified(o["sha256"]))
         relied.append(o["sha256"])
-        roles = {x["role"]: x["sha256"] for x in ev["outputs"]}
-        cons = json.loads(vault.read_verified(roles["constraint_set"]))
-        obs = {x["id"]: x for x in json.loads(vault.read_verified(roles["observation_set"]))}
-        diag = json.loads(vault.read_verified(roles["diagnostics"])) if "diagnostics" in roles else {}
+
+        def load(role, default):
+            return json.loads(vault.read_verified(roles[role])) if role in roles and role not in removed else default
+        cons = load("constraint_set", [])
+        obs = {x["id"]: x for x in load("observation_set", [])}
+        diag = load("diagnostics", {})
         trace = trace_model_run(case.case_dir, o["sha256"])
         prm = ev.get("params") or {}
         B += [("h3", f"Run `{rec['id']}`"),
-              ("p", f"Event {ev['seq']} (`{ev['event_id']}`), engine {rec['engine_version']}, finest cell {rec['grid']['resolution_m']} m."),
-              ("table", ["Input (SHA-256)", "Kind", "Name or title"],
-               [[_short(i["sha256"]), i.get("kind", "derivative"), i.get("title") or i.get("original_name") or ""] for i in trace["inputs"]]),
+              ("p", f"Event {ev['seq']} (`{ev['event_id']}`), engine {rec['engine_version']}, finest cell {rec['grid']['resolution_m']} m.")]
+        if removed:
+            B.append(("p", "Removed from the case since the run: " + "; ".join(
+                f"{r.replace('_', ' ')} (event {q})" for r, q in sorted(removed.items())) + ". The hashes stay in the ledger."))
+        B += [("table", ["Input (SHA-256)", "Kind", "Name or title"],
+               [[_short(i["sha256"]) + (" (removed)" if i["sha256"] in removed_at else ""), i.get("kind", "derivative"),
+                 i.get("title") or i.get("original_name") or ""] for i in trace["inputs"]]),
               ("table", ["Module", "Version", "Observations", "Parameters"],
-               [[c["module"], c["module_version"], ", ".join(f"{k} {v}" for k, v in sorted(Counter(obs[i]["kind"] for i in c["observations"]).items())),
-                 ", ".join(f"{k} = {v}" for k, v in sorted(c["params"].items()) if not k.endswith("sha256"))] for c in cons]),
+               [[c["module"], c["module_version"], ", ".join(f"{k} {v}" for k, v in sorted(Counter(obs[i]["kind"] for i in c["observations"] if i in obs).items())),
+                 ", ".join(f"{k} = {v}" for k, v in sorted(c["params"].items()) if not k.endswith("sha256"))] for c in cons]
+               or [["(constraint record removed)", "", "", ""]]),
               ("table", ["Credible region", "Area"],
                [[LEVEL_NAMES.get(r["level"], r["level"]), _area(r["area_m2"])] for r in prm.get("regions", [])]),
               ("p", ("Flagged for a person to look at: " + ", ".join(diag.get("flags") or []) + ".") if diag.get("flags")
-               else "No diagnostic flags were raised."),
-              ("figure", posterior_svg(vault, events, o["sha256"]), f"posterior of run {rec['id']}")]
-        relied += [roles[r] for r in ("constraint_set", "observation_set", "posterior", "diagnostics") if r in roles]
-        relied += [i["sha256"] for i in trace["inputs"]]
+               else "No diagnostic flags were raised." if "diagnostics" not in removed else "The diagnostics record was removed.")]
+        if "posterior" in removed:
+            B.append(("p", "The posterior was removed, so no figure can be drawn."))
+        else:
+            B.append(("figure", posterior_svg(vault, events, o["sha256"]), f"posterior of run {rec['id']}"))
+        relied += [roles[r] for r in ("constraint_set", "observation_set", "posterior", "diagnostics") if r in roles and r not in removed]
+        relied += [i["sha256"] for i in trace["inputs"] if i["sha256"] not in removed_at]
         run_rows.append([f"`{rec['id']}`", _short(rec["posterior_sha256"]), rec["engine_version"],
                          ", ".join(f"{c['module']} {c['module_version']}" for c in cons),
                          reproduced.get(o["sha256"], "not checked in this report")])
@@ -398,7 +427,17 @@ def case_report(case, *, reproduce: bool = False) -> dict:
 def record_case_report(case, *, reproduce: bool = True, justification: str = "") -> dict:
     """Write the report and store both renderings (role ``report``), citing every object it relies on."""
     r = case_report(case, reproduce=reproduce)
-    ev = case.derive_many(r["relied_on"], [(r["markdown"].encode("utf-8"), "report"), (r["html"].encode("utf-8"), "report")],
+    inputs = r["relied_on"]
+    if not inputs:
+        # Nothing analysed yet: the report describes the case as it stands, so it rests on every live object.
+        events = load_events(case.case_dir)
+        removed = {i["sha256"] for ev in events if ev["type"] == "tombstone" for i in ev.get("inputs") or []}
+        inputs = sorted({o["sha256"] for ev in events if ev["type"] in ("ingest", "derive")
+                         for o in ev.get("outputs") or []} - removed)
+        r["relied_on"] = inputs
+    if not inputs:
+        raise ValueError("the case holds no objects, so there is nothing for a report to rest on")
+    ev = case.derive_many(inputs, [(r["markdown"].encode("utf-8"), "report"), (r["html"].encode("utf-8"), "report")],
                           {"name": "geoworkosint.report", "version": __version__, "binary_sha256": None, "args": []},
                           params={"format": REPORT_FORMAT, "renderings": ["markdown", "html"], "ledger_head_seq": r["ledger_head_seq"],
                                   "ledger_head_hash": r["ledger_head_hash"], "reproduced": r["reproduced"]},
