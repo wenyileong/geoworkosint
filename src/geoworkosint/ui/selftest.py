@@ -129,17 +129,47 @@ def run(argv: list[str] | None = None) -> int:
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
         try:
-            page = urllib.request.urlopen(srv.url, timeout=10).read()
+            # The program's own loopback server, so this cannot open file: or other schemes (bandit B310).
+            page = urllib.request.urlopen(srv.url, timeout=10).read()  # nosec B310
             assert b"GeoWork" in page and b"__SESSION_TOKEN__" not in page
-            about = json.loads(urllib.request.urlopen(srv.url + "api/about", timeout=10).read())
+            # The program's own loopback server, so this cannot open file: or other schemes (bandit B310).
+            about = json.loads(urllib.request.urlopen(srv.url + "api/about", timeout=10).read())  # nosec B310
             req = urllib.request.Request(srv.url + "api/cases/inspect", method="POST", data=json.dumps({"path": str(work / "case")}).encode(),
                                          headers={"Content-Type": "application/json", "X-GeoWork-Token": srv.token})
-            inspect = json.loads(urllib.request.urlopen(req, timeout=60).read())
+            # The program's own loopback server, so this cannot open file: or other schemes (bandit B310).
+            inspect = json.loads(urllib.request.urlopen(req, timeout=60).read())  # nosec B310
             assert inspect["outcome"] == "PASS" and inspect["claims"]
             return f"{srv.url} answered (version {about.get('version')})"
         finally:
             srv.shutdown()
             srv.server_close()
+
+    def tracks():
+        from ..sim import generate
+        from ..sim.calibration import infer_any
+        sc = generate("tracks", 4)
+        post = infer_any(sc)
+        assert abs(float(post.probabilities.sum()) - 1.0) < 1e-6
+        return f"M6 on a synthetic scenario: {len(sc.observations)} observations, {len(post.cells.area_m2)} cells"
+
+    def encrypted_backup():
+        from ..backup import backup_case, restore_case
+        from ..case import Case
+        from ..keys import Signer
+        from geoworkosint_verifier.verify import PASS
+        k = Signer.generate("u_selftest_c")
+        src = work / "secret.txt"
+        src.write_text("invented evidence for the self-test\n", encoding="utf-8")
+        with Case.create(work / "enc", "Self-test encrypted case (invented data)", k, "Analyst C", vault_passphrase="self-test vault") as c:
+            sha = c.ingest(src)["outputs"][0]["sha256"]
+            assert b"invented evidence" not in c.vault.path_for(sha).read_bytes()     # stored encrypted
+            backup_case(c, work / "enc.gwbackup", passphrase="self-test backup")
+        restore_case(work / "enc.gwbackup", work / "restored", passphrase="self-test backup", vault_passphrase="self-test vault")
+        with Case.open(work / "restored", k, vault_passphrase="self-test vault") as c:
+            r = c.verify()                                                        # decrypts and checks every object
+            assert r.outcome == PASS and "vault-encrypted" not in r.codes(), r.to_text()
+            assert c.vault.read_verified(sha).startswith(b"invented evidence")
+        return "vault encrypted at rest; backup restored and verified"
 
     def window():
         from .window import available
@@ -148,7 +178,7 @@ def run(argv: list[str] | None = None) -> int:
     print(f"GeoWork OSINT {__version__} self-test ({'packaged' if getattr(sys, 'frozen', False) else 'from source'}); working in {work}")
     for name, fn in (("data files", files), ("case and keys", case), ("isolated worker", worker), ("PDF worker", pdf_worker), ("analysis", analysis),
                      ("claim and four-eyes review", review), ("report, bundle and verifier", bundle), ("local interface", interface),
-                     ("native window", window)):
+                     ("tracks (M6)", tracks), ("encryption and backup", encrypted_backup), ("native window", window)):
         if name != "case and keys" and "case" not in state and name in ("isolated worker", "analysis", "claim and four-eyes review",
                                                                          "report, bundle and verifier"):
             results.append((name, False, "skipped: no case"))

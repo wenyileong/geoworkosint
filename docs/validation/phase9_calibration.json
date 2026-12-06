@@ -1,0 +1,177 @@
+{
+ "application_version": "0.10.2",
+ "engine_version": "1.0.0",
+ "libraries": {
+  "pyproj": "3.8.0",
+  "numpy": "2.5.3"
+ },
+ "first_seed": 21000,
+ "cases": {
+  "m6_aircraft_bearings_and_visibility": {
+   "generator": "tracks",
+   "params": {},
+   "first_seed": 21000,
+   "runs": 200,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 114,
+     "share": 0.57,
+     "band": [
+      0.3939,
+      0.6061
+     ]
+    },
+    "0.95": {
+     "contained": 190,
+     "share": 0.95,
+     "band": [
+      0.9038,
+      0.9962
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0705,
+   "ks_critical_1pct": 0.1153,
+   "median_error_m": 368.3,
+   "seconds": 147.0
+  },
+  "m6_aircraft_visibility_only": {
+   "generator": "tracks",
+   "params": {
+    "bearing_sigma_deg": "",
+    "sightings_per_track": 3
+   },
+   "first_seed": 22000,
+   "runs": 200,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 131,
+     "share": 0.655,
+     "band": [
+      0.3939,
+      0.6061
+     ]
+    },
+    "0.95": {
+     "contained": 200,
+     "share": 1.0,
+     "band": [
+      0.9038,
+      0.9962
+     ]
+    }
+   },
+   "calibrated": false,
+   "ks_distance": 0.1813,
+   "ks_critical_1pct": 0.1153,
+   "median_error_m": 2170.0,
+   "seconds": 121.3
+  },
+  "m6_vessel_bearing_and_range": {
+   "generator": "tracks",
+   "params": {
+    "platform": "vessel",
+    "range_sigma_m": "500",
+    "fix_interval_s": "60",
+    "track_sigma_m": "15",
+    "time_sigma_s": "10"
+   },
+   "first_seed": 23000,
+   "runs": 200,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 112,
+     "share": 0.56,
+     "band": [
+      0.3939,
+      0.6061
+     ]
+    },
+    "0.95": {
+     "contained": 196,
+     "share": 0.98,
+     "band": [
+      0.9038,
+      0.9962
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0735,
+   "ks_critical_1pct": 0.1153,
+   "median_error_m": 223.4,
+   "seconds": 186.5
+  },
+  "m6_vehicle_sparse_fixes": {
+   "generator": "tracks",
+   "params": {
+    "platform": "vehicle",
+    "fix_interval_s": "30",
+    "max_range_m": "3000"
+   },
+   "first_seed": 24000,
+   "runs": 100,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 58,
+     "share": 0.58,
+     "band": [
+      0.35,
+      0.65
+     ]
+    },
+    "0.95": {
+     "contained": 97,
+     "share": 0.97,
+     "band": [
+      0.8846,
+      1.0
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0946,
+   "ks_critical_1pct": 0.163,
+   "median_error_m": 83.8,
+   "seconds": 95.2
+  },
+  "m6_gross_sightings": {
+   "generator": "tracks",
+   "params": {
+    "outlier_probability": "0.05",
+    "tracks": 4
+   },
+   "first_seed": 25000,
+   "runs": 100,
+   "outside_grid": 0,
+   "levels": {
+    "0.5": {
+     "contained": 50,
+     "share": 0.5,
+     "band": [
+      0.35,
+      0.65
+     ]
+    },
+    "0.95": {
+     "contained": 94,
+     "share": 0.94,
+     "band": [
+      0.8846,
+      1.0
+     ]
+    }
+   },
+   "calibrated": true,
+   "ks_distance": 0.0691,
+   "ks_critical_1pct": 0.163,
+   "median_error_m": 345.3,
+   "seconds": 96.8
+  }
+ }
+}

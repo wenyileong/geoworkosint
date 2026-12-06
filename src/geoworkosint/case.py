@@ -25,13 +25,14 @@ from geoworkosint_verifier.events import (
     signing_message,
 )
 from geoworkosint_verifier.merkle import tree_hash
+from geoworkosint_verifier.roles import RoleBook
 from geoworkosint_verifier.verify import FAIL, Report, verify_case
 
 from . import __version__, schemas
 from .anchor import AnchorError, AnchorProvider
 from .keys import Signer
 from .ledger import LedgerError, LedgerStore
-from .vault import IntegrityError, StoredObject, Vault
+from .vault import IntegrityError, StoredObject, Vault, setup_encryption, unlock, vault_decryptor
 
 
 KEPT_ROLES = frozenset({"claim", "review", "report"})   # never tombstoned (P9, EXPORT-05)
@@ -75,18 +76,31 @@ class Case:
         self.store = store
         self.vault = Vault(case_dir)
         self.case_id = case_id
+        self._book: RoleBook | None = None
+        self._key_user: dict[str, str] = {}
 
     # ------------------------------------------------------------ lifecycle
 
     @classmethod
     def create(cls, case_dir: Path | str, title: str, signer: Signer, display_name: str,
-               justification: str = "Case opened") -> "Case":
+               justification: str = "Case opened", vault_passphrase: str | None = None,
+               server_dsn_env: str | None = None) -> "Case":
+        """Open a new case. With ``vault_passphrase`` its vault is encrypted at rest (VAULT-07); with
+        ``server_dsn_env`` its ledger is held in PostgreSQL, reached through the connection string in that
+        environment variable (server mode, PLAT-04)."""
         case_dir = Path(case_dir)
         store = LedgerStore(case_dir)
-        if store.db_path.exists() or store.jsonl_path.exists():
+        if store.db_path.exists() or store.jsonl_path.exists() or (case_dir / "ledger" / "server.json").exists():
             raise CaseError(f"{case_dir} already contains a ledger")
-        store.connect(create=True)
-        case = cls(case_dir, signer, store, "case_" + uuid.uuid4().hex)
+        case_id = "case_" + uuid.uuid4().hex
+        if vault_passphrase is not None:
+            setup_encryption(case_dir, vault_passphrase)
+        if server_dsn_env is not None:
+            from .server_store import PostgresLedgerStore
+            store = PostgresLedgerStore.initialise(case_dir, case_id, server_dsn_env)
+        else:
+            store.connect(create=True)
+        case = cls(case_dir, signer, store, case_id)
         case.vault.initialise()
         case._append(
             "case.create",
@@ -94,23 +108,37 @@ class Case:
                     "display_name": display_name},
             justification=justification,
         )
+        if vault_passphrase is not None:
+            st = case.vault.settings
+            case.change_config("vault_encryption", None, {"scheme": st["scheme"], "recipient": st["recipient"]},
+                               "Vault encrypted at rest from the start (age X25519; key held encrypted with a passphrase)")
         return case
 
     @classmethod
     def open(cls, case_dir: Path | str, signer: Signer, allow_damaged: bool = False,
-             _allow_handed_off: bool = False) -> "Case":
+             _allow_handed_off: bool = False, vault_passphrase: str | None = None) -> "Case":
         """Open a case for writing after verifying it.
 
         A case that fails verification is refused unless ``allow_damaged`` is
         set, in which case an incident recording the failures is appended
-        before anything else.
+        before anything else. An encrypted vault is unlocked with ``vault_passphrase`` (or must already be
+        unlocked in this process), and its contents are verified with the key.
         """
         case_dir = Path(case_dir)
         if (case_dir / COPY_NOTICE).exists():
             raise CaseError(f"{case_dir} is a read-only copy; open the live case instead")
-        report = verify_case(case_dir)
-        store = LedgerStore(case_dir)
+        if vault_passphrase is not None:
+            unlock(case_dir, vault_passphrase)
+        report = verify_case(case_dir, decrypt=vault_decryptor(case_dir))
+        from .server_store import open_store
+        store = open_store(case_dir)
         store.connect()
+        if hasattr(store, "settings") and report.outcome != FAIL:
+            from geoworkosint_verifier.verify import load_jsonl
+            mirror = load_jsonl(store.jsonl_path, Report(str(case_dir))) or []
+            if [e.get("event_hash") for e in mirror] != store.hashes():
+                store.close()
+                raise CaseError("the database ledger and the shared mirror disagree; run the verifier and investigate")
         try:
             genesis = store.event(0)
         except KeyError:
@@ -154,6 +182,20 @@ class Case:
 
         return verify_events(list(self.store.events()), _Report(str(self.case_dir)))
 
+    def _roles(self) -> RoleBook:
+        """Everyone's roles, replayed from the ledger once and then kept up to date as events are added."""
+        if self._book is None:
+            book, key_user = RoleBook(), {}
+            for ev in self.store.events():
+                book.apply(ev)
+                if ev["type"] in ("case.create", "key.create"):
+                    key_user[key_id_for(ev["params"]["public_key"])] = ev["params"]["user_id"]
+            self._book, self._key_user = book, key_user
+        return self._book
+
+    def roles_of(self, user_id: str) -> list[str]:
+        return sorted(self._roles().of(user_id))
+
     def _key_registry(self) -> dict[str, dict[str, Any]]:
         return self._state()["keys"]
 
@@ -182,6 +224,11 @@ class Case:
                 event_id: str | None = None) -> dict[str, Any]:
         signer = self.signer
         event_id = event_id or new_event_id()
+        if etype != "case.create":
+            why = self._roles().denied({"type": etype, "params": params or {}, "inputs": inputs or [],
+                                        "actor": {"user_id": signer.user_id, "key_id": signer.key_id}}, self._key_user)
+            if why:
+                raise PermissionError(why)
 
         def build(seq: int, prev_hash: str, store: LedgerStore) -> dict[str, Any]:
             event: dict[str, Any] = {
@@ -205,13 +252,44 @@ class Case:
             schemas.validate("ledger-event", event)
             return event
 
-        return self.store.append(build)
+        event = self.store.append(build)
+        if self._book is not None:
+            self._book.apply(event)
+            if etype in ("case.create", "key.create"):
+                self._key_user[key_id_for(event["params"]["public_key"])] = event["params"]["user_id"]
+        return event
 
     # ------------------------------------------------------------ key management
 
-    def add_key(self, public_key_hex: str, user_id: str, display_name: str, justification: str) -> dict[str, Any]:
-        return self._append("key.create", params={"public_key": public_key_hex, "user_id": user_id,
-                                                  "display_name": display_name}, justification=justification)
+    def add_key(self, public_key_hex: str, user_id: str, display_name: str, justification: str,
+                roles: list[str] | None = None) -> dict[str, Any]:
+        """Introduce a person's key. ``roles`` (see ``geoworkosint_verifier.roles``) default to investigator
+        and reviewer for a new person; a further key for someone already in the case keeps their roles."""
+        params: dict[str, Any] = {"public_key": public_key_hex, "user_id": user_id, "display_name": display_name}
+        if roles is not None:
+            params["roles"] = list(roles)
+        return self._append("key.create", params=params, justification=justification)
+
+    def rotate_key(self, new_signer: Signer, justification: str) -> dict[str, Any]:
+        """Replace this person's signing key: introduce the new key, revoke the old one (superseded) with the
+        new key, and continue with the new key. Returns the revocation event."""
+        if new_signer.user_id != self.signer.user_id:
+            raise CaseError("a rotated key must belong to the same person")
+        from .inventory import key_users
+        old = self.signer
+        name = key_users(self.case_dir).get(old.user_id, {}).get("display_name") or old.user_id
+        self.add_key(new_signer.public_key_hex, old.user_id, name, justification)
+        self.signer = new_signer
+        return self.revoke_key(old.key_id, "superseded", justification)
+
+    def set_roles(self, user_id: str, roles: list[str], justification: str) -> dict[str, Any]:
+        """Change a person's roles (case lead only). The case always keeps at least one case lead."""
+        trial = RoleBook()
+        trial.roles = dict(self._roles().roles)
+        why = trial.apply({"type": "role.set", "params": {"user_id": user_id, "roles": list(roles)}})
+        if why:
+            raise CaseError(why)
+        return self._append("role.set", params={"user_id": user_id, "roles": list(roles)}, justification=justification)
 
     def revoke_key(self, key_id: str, reason: str, justification: str) -> dict[str, Any]:
         return self._append("key.revoke", params={"key_id": key_id, "reason": reason}, justification=justification)
@@ -353,6 +431,7 @@ class Case:
     # --------------------------------------------------------------- checking
 
     def verify(self, **kwargs: Any) -> Report:
+        kwargs.setdefault("decrypt", vault_decryptor(self.case_dir))
         return verify_case(self.case_dir, **kwargs)
 
 

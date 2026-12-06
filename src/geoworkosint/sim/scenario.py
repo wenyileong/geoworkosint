@@ -381,8 +381,69 @@ def doppler(seed: int, params: dict | None = None) -> Scenario:
     return Scenario("doppler", DopplerModule.version, seed, p, truth, noise, obs, {"M5_doppler": mp})
 
 
+TRACKS_DEFAULTS = {"region": {"lat_deg": "3.139", "lon_deg": "101.6869", "half_width_m": "20000"}, "tracks": 3, "sightings_per_track": 2,
+                   "platform": "aircraft", "fix_interval_s": "10", "track_sigma_m": "20", "time_sigma_s": "2",
+                   "bearing_sigma_deg": "4", "range_sigma_m": "", "max_range_m": "12000", "outlier_probability": "0",
+                   "epoch": "1780272000"}
+SPEEDS = {"aircraft": (60.0, 230.0), "vessel": (3.0, 12.0), "vehicle": (8.0, 30.0)}
+
+
+def tracks(seed: int, params: dict | None = None) -> Scenario:
+    """A hidden camera that saw several invented platforms (aircraft, vessels or vehicles) pass, and the
+    platforms' reported tracks. Each true path turns gently; fixes are reported every ``fix_interval_s`` with
+    position noise; each sighting gives the time read from the picture and, as set, a bearing, a range and a
+    visibility limit, drawn by M6's ``simulate``."""
+    from ..geo import LocalFrame
+    from ..modules.m6_tracks import TracksModule
+    p = {**TRACKS_DEFAULTS, **(params or {})}
+    rng = _rng("tracks", seed)
+    reg = p["region"]
+    centre = GeoPoint(float(Decimal(reg["lat_deg"])), float(Decimal(reg["lon_deg"])))
+    half = float(Decimal(reg["half_width_m"]))
+    frame = LocalFrame(centre)
+    e0, n0 = rng.uniform(-0.5 * half, 0.5 * half, 2)
+    lat, lon, _ = frame.to_geodetic(e0, n0, 0.0)
+    hidden = GeoPoint(float(lat), float(lon))
+    vmin, vmax = SPEEDS[p["platform"]]
+    vis = float(Decimal(p["max_range_m"])) if p["max_range_m"] else 12000.0
+    t_start = float(Decimal(p["epoch"])) + float(rng.uniform(0, 86400))
+    trks, sights = [], []
+    for k in range(int(p["tracks"])):
+        v = float(rng.uniform(vmin, vmax))
+        heading = float(rng.uniform(0, 2 * np.pi))
+        turn = float(rng.normal(0, 0.15)) / max(1.0, 2000.0 / v)      # rad per second: gentle
+        miss = float(rng.uniform(0.15, 0.7)) * vis * (1 if rng.uniform() < 0.5 else -1)
+        duration = 2.4 * vis / v
+        # closest approach at the middle of the path, offset sideways by ``miss``
+        ce, cn = e0 + miss * np.cos(heading), n0 - miss * np.sin(heading)
+        ts = np.arange(0.0, duration + 1e-9, 1.0)
+        hs = heading + turn * (ts - duration / 2)
+        de, dn = np.cumsum(v * np.sin(hs)), np.cumsum(v * np.cos(hs))
+        mid = int(ts.size // 2)
+        pe, pn = ce + de - de[mid], cn + dn - dn[mid]
+        la, lo, _ = frame.to_geodetic(pe, pn, 0.0)
+        t0 = t_start + 600.0 * k
+        path = [[_d(t0 + float(t), 3), _d(float(a), 9), _d(float(b), 9)] for t, a, b in zip(ts, la, lo)]
+        tid = f"T{k + 1}"
+        trks.append({"track_id": tid, "path": path})
+        dist = np.hypot(pe - e0, pn - n0)
+        seen = np.flatnonzero(dist < vis)
+        seen = seen[(seen > 30) & (seen < ts.size - 30)]
+        if seen.size:
+            for j in sorted(rng.choice(seen, size=min(int(p["sightings_per_track"]), seen.size), replace=False)):
+                sights.append({"track_id": tid, "time_s": _d(t0 + float(ts[j]), 3)})
+    truth = {"unknown": {k: v for k, v in hidden.to_record().items() if k != "h_m"}, "tracks": trks, "sightings": sights,
+             "region": {**{k: v for k, v in centre.to_record().items() if k != "h_m"}, "half_width_m": _d(half, 3)}}
+    noise = {k: p[k] for k in ("fix_interval_s", "track_sigma_m", "time_sigma_s", "bearing_sigma_deg", "range_sigma_m",
+                                "max_range_m", "outlier_probability")}
+    obs = TracksModule().simulate(truth, noise, rng)
+    return Scenario("tracks", TracksModule.version, seed, p, truth, noise, obs,
+                    {"M6_tracks": {"outlier_probability": p["outlier_probability"]}})
+
+
 GENERATORS: dict[str, Callable[[int, dict | None], Scenario]] = {"geometry": geometry, "combined": combined, "solar": solar,
-                                                                  "terrain": terrain, "acoustic": acoustic, "doppler": doppler}
+                                                                  "terrain": terrain, "acoustic": acoustic, "doppler": doppler,
+                                                                  "tracks": tracks}
 
 
 def generate(generator: str, seed: int, params: dict | None = None) -> Scenario:

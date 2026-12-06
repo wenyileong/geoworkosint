@@ -71,10 +71,13 @@ def _tombstoned(events: list[dict]) -> dict[str, dict]:
 def disclosure_schedule(case, events: list[dict], included: set[str]) -> dict:
     """Everything the case holds or held (EXPORT-05): every object with its status, including tombstoned
     material, and every claim version and review, including withdrawn claims and rejected reviews."""
+    from ..dp import restricted
     created, gone = _created(events), _tombstoned(events)
+    restricted_set = restricted(case.case_dir)
     objects = []
     for sha, info in sorted(created.items(), key=lambda kv: kv[1]["seq"]):
-        status = "tombstoned" if sha in gone else ("supplied" if sha in included else "withheld")
+        status = "tombstoned" if sha in gone else ("supplied" if sha in included else
+                                                   ("restricted" if sha in restricted_set else "withheld"))
         objects.append({"sha256": sha, "role": info["role"], "recorded_at_seq": info["seq"], "event_id": info["event_id"],
                         "name": info["params"].get("original_name") or info["params"].get("action") or "", "status": status,
                         "reason": gone[sha]["justification"] if sha in gone else ""})
@@ -211,7 +214,7 @@ def tribunal_index(events: list[dict], included: list[str]) -> tuple[dict, str]:
 
 # --------------------------------------------------------------------------- the bundle
 def export_bundle(case, out_dir, *, profile: str = "standard", objects: list[str] | None = None,
-                  justification: str = "") -> dict:
+                  justification: str = "", include_restricted: bool = False) -> dict:
     """Write a bundle to ``out_dir`` (which must not exist or be empty) and record the export."""
     if profile not in PROFILES:
         raise ExportError(f"profile must be one of {', '.join(PROFILES)}")
@@ -234,6 +237,10 @@ def export_bundle(case, out_dir, *, profile: str = "standard", objects: list[str
         chosen = set(rep["relied_on"])
     # claims and reviews always travel, withdrawn and rejected ones included (P9): the reasoning is disclosed whole
     chosen |= {rep["markdown_sha256"], rep["html_sha256"]} | {s for s in live if created[s]["role"] in ("claim", "review")}
+    from ..dp import restricted
+    held_back = restricted(case.case_dir) & chosen
+    if held_back and not include_restricted:
+        chosen -= held_back             # restricted originals (data protection) stay behind; their redacted copies travel
     included = sorted(chosen)
 
     out.mkdir(parents=True, exist_ok=True)

@@ -105,6 +105,8 @@ def build_inventory(case_dir: Path | str, check_integrity: bool = True) -> dict[
                 r.status = "tombstoned"
                 r.uses.append(Use(ev["seq"], "tombstone", actor, t, ev["justification"]))
 
+    from .vault import IntegrityError, Vault, VaultLocked
+    vault = Vault(case_dir)
     for sha, r in records.items():
         path = case_dir.joinpath(*object_relpath(sha))
         if r.status == "tombstoned":
@@ -113,6 +115,14 @@ def build_inventory(case_dir: Path | str, check_integrity: bool = True) -> dict[
             r.integrity = "not_checked"
         elif not path.is_file():
             r.integrity = "missing"
+        elif vault.encrypted:
+            try:
+                vault.verify(sha)
+                r.integrity = "ok"
+            except VaultLocked:
+                r.integrity = "encrypted"
+            except IntegrityError:
+                r.integrity = "altered"
         else:
             r.integrity = "ok" if _file_sha256(path) == sha else "altered"
     return records

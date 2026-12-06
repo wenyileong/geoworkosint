@@ -1,0 +1,32 @@
+# Nightly fuzzing (GOV-08): the fuzz targets in tests/fuzz run with many more examples than on every push.
+# Hypothesis keeps the examples that failed in its database, which is cached between nights so that a
+# failure is retried first until it is fixed. A failing night shows as a failed run in the Actions tab.
+name: fuzz
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install -e ".[test,tracks]"
+      - uses: actions/cache@v4
+        with:
+          path: .hypothesis
+          key: hypothesis-${{ github.run_id }}
+          restore-keys: hypothesis-
+      - name: Fuzz
+        env:
+          HYPOTHESIS_PROFILE: nightly
+        run: python -m pytest -q tests/fuzz

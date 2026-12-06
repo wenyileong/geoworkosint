@@ -51,6 +51,8 @@
         "flash_to_bang",
         "orbital_elements",
         "frequency_difference",
+        "track_point",
+        "platform_sighting",
         "promoted_metadata",
         "other"
       ]

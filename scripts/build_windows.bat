@@ -6,7 +6,8 @@ cd /d "%~dp0\.."
 python -m venv .build-venv || goto :error
 call .build-venv\Scripts\activate.bat || goto :error
 python -m pip install --upgrade pip || goto :error
-python -m pip install ".[anchor,extract,geo,geodata,solar]" "pyinstaller==6.22.3" "pywebview>=5.3" || goto :error
+python -m pip install --require-hashes --no-deps -r requirements\build-windows.txt || goto :error
+python -m pip install --no-deps --no-build-isolation . || goto :error
 python packaging\version_info.py || goto :error
 pyinstaller --noconfirm --clean packaging\geoworkosint.spec || goto :error
 dist\GeoWorkOSINT\GeoWorkOSINT.exe selftest || goto :error

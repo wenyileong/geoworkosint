@@ -11,13 +11,13 @@ VAULT-03,vault,1,Implemented,Objects made read-only at file-system level after w
 VAULT-04,vault,1,Implemented,Hash re-verified on every read used for analysis
 VAULT-05,vault,1,Implemented,Derivatives record parent hash and transformation in the ledger
 VAULT-06,vault,1,Implemented,Deletion only through a justified and logged tombstone event
-VAULT-07,vault,9,Planned,Per-case encryption at rest
+VAULT-07,vault,9,Implemented,Per-case encryption at rest
 LEDGER-01,ledger,1,Implemented,Canonical serialisation (RFC 8785 subset without floating-point numbers) before hashing
 LEDGER-02,ledger,1,Implemented,Hash chaining through prev_hash with event_hash over all other fields
 LEDGER-03,ledger,1,Implemented,Ed25519 signature on every event with a domain-separated message
 LEDGER-04,ledger,1,Implemented,Merkle tree checkpoints over the whole log (RFC 9162 hashing)
 LEDGER-05,ledger,1,Implemented,External anchoring of checkpoints with RFC 3161 timestamps
-LEDGER-05B,ledger,9,Planned,Optional OpenTimestamps anchoring of checkpoints
+LEDGER-05B,ledger,9,Implemented,Optional OpenTimestamps anchoring of checkpoints through the external ots program
 LEDGER-06,ledger,1,Implemented,Anchoring failures logged and visible in verification reports
 LEDGER-07,ledger,1,Implemented,Defined event types covering ingest view tombstone keys checkpoints anchors and incidents
 LEDGER-08,ledger,1,Implemented,Append-only SQLite store with triggers plus JSON Lines mirror
@@ -40,7 +40,7 @@ REPORT-01,reporting,8,Implemented,Report generator with reproducibility appendix
 EXPORT-01,export,8,Implemented,Export bundles containing evidence ledger extract with inclusion proofs keys anchors report and standalone verifier with standard disclosure s 90A and tribunal profiles
 EXPORT-04,export,8,Implemented,Supporting statement profile for Evidence Act 1950 s 90A certificates
 EXPORT-05,export,8,Implemented,Disclosure schedule including rejected items and abandoned hypotheses
-DP-01,platform,9,Planned,Lawful-basis record DPIA template retention timers and redaction as derivatives
+DP-01,platform,9,Implemented,Lawful-basis record DPIA template retention timers and redaction as derivatives
 SAFE-01,media,5,Implemented,Graphic-content blurring by default with viewing logged
 INV-01,custody,1,Implemented,Read-only inventory of every object with provenance status integrity and use history exportable as CSV
 INV-02,custody,1,Implemented,Locate outside files by content and list vault objects that no event accounts for
@@ -96,15 +96,15 @@ UI-06,interface,6,Implemented,Workbench and calibration offer every scenario gen
 ORBIT-01,analysis,7,Implemented,Satellite states from two-line elements through Skyfield and SGP4 in ITRS with validated elements and range rates checked against Skyfield
 MOD-07,analysis,7,Implemented,M5 Doppler module: received frequencies and frequency differences with oscillator offset and drift and along-track ephemeris errors integrated out and at most one gross reading
 SIM-05,simulation,7,Implemented,Doppler scenarios: invented satellites and passes with hidden oscillator offsets drifts ephemeris errors and optional formation FDOA
-MOD-08,analysis,9,Planned,M6 transport-tracks module: aircraft or vessel track files give a spatio-temporal corridor constraint with its own simulator calibration and method card
-PLAT-01,platform,9,Planned,Roles (investigator reviewer case lead auditor read-only) enforced on case actions including who may finalise a reviewed claim
-PLAT-02,platform,9,Planned,Signing keys held in the operating system credential store with rotation
-PLAT-03,platform,9,Planned,Encrypted backup and verified restore of a case
-PLAT-04,platform,9,Planned,Optional server mode with a database and object-lock storage
-LEDGER-11,ledger,9,Planned,Optional SCITT-compatible transparency service issuing receipts on events
-UI-08,interface,9,Planned,"Write workflows in the interface (record measurements, claims and reviews) behind roles and the local token"
-GOV-07,governance,9,Planned,Supply chain: hashed lockfile CycloneDX software bill of materials and a signed release statement per release
-GOV-08,governance,9,Planned,Nightly fuzzing of parsers workers and bundle and archive import
-GOV-09,governance,9,Planned,Method cards installed with the package so installed copies cite them by hash
+MOD-08,analysis,9,Implemented,M6 transport-tracks module: aircraft or vessel track files give a spatio-temporal corridor constraint with its own simulator calibration and method card
+PLAT-01,platform,9,Implemented,Roles (investigator reviewer case lead auditor read-only) enforced on case actions including who may finalise a reviewed claim
+PLAT-02,platform,9,Implemented,Signing keys held in the operating system credential store with rotation
+PLAT-03,platform,9,Implemented,Encrypted backup and verified restore of a case
+PLAT-04,platform,9,Implemented,"Optional server mode: ledger in PostgreSQL under a per-case lock with the mirror kept in the case folder, and write-once replicas in S3 Object Lock storage"
+LEDGER-11,ledger,9,Implemented,"Optional SCITT-like transparency log (RFC 9162 Merkle tree, signed tree heads) issuing receipts on checkpoints, checked by the verifier"
+UI-08,interface,9,Implemented,"Write workflows in the interface (notes, claims, reviews, finalising, measurements on a picture, export) with the user's own key, behind roles and the local token"
+GOV-07,governance,9,Implemented,"Supply chain: Windows build installed from a hashed lockfile, CycloneDX software bill of materials, and a Sigstore-signed build-provenance statement per build"
+GOV-08,governance,9,Implemented,"Nightly fuzzing (Hypothesis) of JSON loading, the verifier, receipts, backup headers, track files and bundle import"
+GOV-09,governance,9,Implemented,Method cards installed with the package so installed copies cite them by hash
 VAL-01,validation,10,Planned,Blind synthetic trials by independent testers with a trial report
 VAL-02,validation,10,Planned,Validation dossier assembled from the RTM method cards and calibration results

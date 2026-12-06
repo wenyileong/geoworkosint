@@ -72,7 +72,8 @@ def capture_web(case: Case, url: str, justification: str = "", timeout_s: int = 
         status = None
         with capture_http(str(warc_path)):
             try:
-                with urllib.request.urlopen(url, timeout=timeout_s) as resp:  # noqa: S310 - scheme checked above
+                # The URL was checked to be http or https above, so this cannot open file: or other schemes (bandit B310).
+                with urllib.request.urlopen(url, timeout=timeout_s) as resp:  # nosec B310
                     resp.read()
                     status = resp.status
             except urllib.error.HTTPError as exc:  # the error page is evidence too

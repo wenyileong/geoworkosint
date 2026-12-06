@@ -55,7 +55,8 @@ class LedgerStore:
         if not create and not self.db_path.is_file():
             raise LedgerError(f"no ledger at {self.db_path}")
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        con = sqlite3.connect(self.db_path, isolation_level=None, timeout=30)
+        con = sqlite3.connect(self.db_path, isolation_level=None, timeout=30,
+                              check_same_thread=False)   # one thread at a time; callers that share a case (the interface) lock it
         con.execute("PRAGMA journal_mode=DELETE")
         con.execute("PRAGMA synchronous=FULL")
         if create:

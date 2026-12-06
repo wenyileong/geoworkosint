@@ -30,6 +30,7 @@ EVENT_TYPES = frozenset(
         "case.create", "key.create", "key.revoke", "ingest", "derive", "view",
         "tombstone", "config.change", "incident", "checkpoint", "anchor", "note",
         "transfer.out", "transfer.in", "transfer.abort", "object.export",
+        "role.set", "backup.create", "backup.restore",
     }
 )
 

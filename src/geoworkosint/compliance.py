@@ -324,6 +324,7 @@ def check_traceability(root: Path, report: Report, current_phase: int = CURRENT_
 
     _check_threats(comp / "threat_model.md", features, report)
     _check_method_cards(comp / "method_cards", rtm_tests, report)
+    _check_packaged_cards(comp / "method_cards", root / "src" / "geoworkosint" / "method_cards", report)
 
 
 def _check_threats(path: Path, features: dict[str, dict[str, str]], report: Report) -> None:
@@ -351,6 +352,18 @@ def _check_threats(path: Path, features: dict[str, dict[str, str]], report: Repo
                 report.error("threat-feature", f"{tid}: unknown feature {fid!r}")
     if not seen:
         report.error("threat-empty", "threat model contains no threats")
+
+
+def _check_packaged_cards(source: Path, packaged: Path, report: Report) -> None:
+    """The package's copy of the method cards (GOV-09) must equal the source of truth."""
+    if not packaged.is_dir():
+        return
+    a = {p.name: p.read_bytes() for p in source.glob("*.md")}
+    b = {p.name: p.read_bytes() for p in packaged.glob("*.md")}
+    for name in sorted(set(a) | set(b)):
+        if a.get(name) != b.get(name):
+            report.error("method-card-copy", f"{name}: the package's copy differs from compliance/method_cards "
+                                             "(run scripts/sync_method_cards.py)")
 
 
 def _check_method_cards(directory: Path, rtm_tests: set[str], report: Report) -> None:

@@ -80,9 +80,18 @@ def _all_observations(seed: int = 11):
         {"unknown": trec, "satellites": [{"satellite_id": "SAT1", "line1": l1, "line2": l2, "timing_error_s": "0.02"}],
          "times": {"SAT1": [float(t) for t in times]}, "nominal_frequency_hz": "400000000", "offset_hz": "850"},
         {"frequency_sigma_hz": "2", "timing_sigma_s": "0.05"}, rng)
+    from geoworkosint.modules import TracksModule
+    path = []
+    for k in range(0, 241):              # an aircraft flying east at 150 m/s, passing 2 km north of the place
+        la, lo, _ = frame.to_geodetic(e0 - 18000 + 150.0 * k, n0 + 2000.0, 0.0)
+        path.append([str(1780300000 + k), decimal_str(float(la), 9), decimal_str(float(lo), 9)])
+    obs["M6_tracks"] = TracksModule().simulate(
+        {"unknown": trec, "tracks": [{"track_id": "A1", "path": path}],
+         "sightings": [{"track_id": "A1", "time_s": "1780300100"}, {"track_id": "A1", "time_s": "1780300140"}]},
+        {"fix_interval_s": "10", "track_sigma_m": "20", "time_sigma_s": "1", "bearing_sigma_deg": "3", "max_range_m": "8000"}, rng)
     params = {"M0_metadata": {"tamper_probability": "0.1"}, "M1_geometry": {"mode": "resection", "outlier_probability": "0.02"},
               "M2_solar": {"outlier_probability": "0"}, "M3_terrain": {"eye_height_m": "1.6", "max_range_m": "15000", **TerrainModule.dem_params(dem)},
-              "M4_acoustic": {"outlier_probability": "0.02"}, "M5_doppler": {"nominal_frequency_hz": "400000000"}}
+              "M4_acoustic": {"outlier_probability": "0.02"}, "M5_doppler": {"nominal_frequency_hz": "400000000"}, "M6_tracks": {}}
     return truth, obs, params, dem
 
 
@@ -125,7 +134,8 @@ def test_every_module_together_finds_the_place(world):
     cell = post.cells.locate_point(truth)
     assert cell >= 0 and credible_region(post, 0.95)[cell]
     assert diag["flags"] == [], diag
-    assert [c.module.name for c in post.constraints] == ["M0_metadata", "M1_geometry", "M2_solar", "M3_terrain", "M4_acoustic", "M5_doppler"]
+    assert [c.module.name for c in post.constraints] == ["M0_metadata", "M1_geometry", "M2_solar", "M3_terrain", "M4_acoustic", "M5_doppler",
+                                                       "M6_tracks"]
     # each source alone agrees with the rest (no conflict), and leaving any one out keeps the truth inside
     for k in range(len(post.constraints)):
         rest = post.without(k)
@@ -136,7 +146,7 @@ def test_the_run_is_recorded_summarised_reproduced_and_verified(world):
     """Covers: T-INT-001, T-INFER-008"""
     case, truth, obs, params, dem, post, diag, run, run_sha = world
     text = summary(case, run_sha)
-    for name in ("M0_metadata", "M1_geometry", "M2_solar", "M3_terrain", "M4_acoustic", "M5_doppler", "geodata_mask"):
+    for name in ("M0_metadata", "M1_geometry", "M2_solar", "M3_terrain", "M4_acoustic", "M5_doppler", "M6_tracks", "geodata_mask"):
         assert name in text, name
     rep = reproduce_model_run(case, run_sha)
     assert rep["outcome"] == "identical", rep

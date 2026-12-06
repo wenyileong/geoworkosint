@@ -152,6 +152,11 @@ def test_every_documented_route_answers(srv, tmp_path):
             status, body = _json(srv, "POST", path, {"file": gen["file"]})
             assert status == 200 and body["scenario_id"] == gen["scenario_id"]
             continue
+        if route.startswith("/api/session/"):               # opening a case for work: test_phase9_ui_write
+            path = path.replace("{action}", "note")
+            status, body = _json(srv, method, path, {"path": str(tmp_path), "session": "none"})
+            assert (status, body["error"]) in ((400, "key_missing"), (404, "session_unknown")), (route, status, body)
+            continue
         status, body = _json(srv, method, path, bodies.get(route))
         if route in ("/api/cases/inspect", "/api/cases/report"):
             assert status == 400 and body["error"] == "not_a_case"

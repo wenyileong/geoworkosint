@@ -126,3 +126,21 @@ def test_licence_policy_knows_distribution_exceptions():
     assert licence_tier("GPL-2.0-or-later WITH Bootloader-exception") == "A"     # PyInstaller's bootloader
     assert licence_tier("GPL-2.0-or-later WITH Classpath-exception-2.0") == "B"  # not a recognised exception
     assert licence_tier("GPL-3.0-only") == "B"
+
+
+def test_method_cards_travel_with_the_package(tmp_path, monkeypatch):
+    """Covers: T-GOV-009"""
+    src = sorted(p.name for p in (ROOT / "compliance" / "method_cards").glob("*.md"))
+    pkg = ROOT / "src" / "geoworkosint" / "method_cards"
+    assert sorted(p.name for p in pkg.glob("*.md")) == src
+    for name in src:
+        assert (pkg / name).read_bytes() == (ROOT / "compliance" / "method_cards" / name).read_bytes(), name
+    # an installed copy (no checkout around it) finds the package's own cards
+    import importlib
+    cr = importlib.import_module("geoworkosint.report.case_report")
+    fake = tmp_path / "site" / "geoworkosint" / "report" / "case_report.py"
+    fake.parent.mkdir(parents=True)
+    (tmp_path / "site" / "geoworkosint" / "method_cards").mkdir()
+    (tmp_path / "site" / "geoworkosint" / "method_cards" / "m6-tracks.md").write_text("# card", encoding="utf-8")
+    monkeypatch.setattr(cr, "__file__", str(fake))
+    assert cr.method_card_dir() == tmp_path / "site" / "geoworkosint" / "method_cards"

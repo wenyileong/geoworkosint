@@ -1,9 +1,9 @@
 """Everything the interface can do, as plain functions that return JSON-ready values.
 
 The server (``ui.server``) only routes requests here, so the same functions can be called from tests or
-the command line. Nothing here writes to a case: Phase 3's interface reads cases (verification and the
-schedule of objects) and works on synthetic scenarios, which live in memory until the user downloads
-them.
+the command line. Inspection reads cases without opening them. Since Phase 9 a case can also be opened for
+work (``CaseSessions``): with the person's own signing key, every action is recorded in the ledger under
+their name and checked against their roles there (UI-08), exactly as from Python.
 """
 
 from __future__ import annotations
@@ -110,7 +110,7 @@ SCENARIO_FIELDS = {"mode": ("resection", "intersection"), "frame": ("true_north"
 PRIOR_OPTIONS = ("uniform", "demo_land")
 #: Generators the workbench and calibration offer. The M1 and M0 settings apply to "combined" only; the others
 #: use their generator's defaults (M2 solar, M3 terrain, M4 acoustic, M5 Doppler).
-WORKBENCH_GENERATORS = ("combined", "solar", "terrain", "acoustic", "doppler")
+WORKBENCH_GENERATORS = ("combined", "solar", "terrain", "acoustic", "doppler", "tracks")
 
 
 def _generator(body: dict) -> str:
@@ -238,11 +238,30 @@ def scenario_view(sc: Scenario, prior: str = "uniform") -> dict:
         x, y = en(o["value"])
         metadata.append({"x": x, "y": y, "lat_deg": o["value"]["lat_deg"], "lon_deg": o["value"]["lon_deg"],
                          "sigma_m": o["uncertainty"]["sigma"], "tamper_probability": o["tamper_probability"]})
+    tracks, sightings = [], []
+    tp = [o for o in obs if o["kind"] == "track_point"]
+    if tp:
+        from ..modules.m6_tracks import TracksModule
+        by: dict[str, list] = {}
+        for o in tp:
+            v = o["value"]
+            by.setdefault(v["track_id"], []).append((float(v["time_s"]), float(v["lat_deg"]), float(v["lon_deg"]), float(o["uncertainty"]["sigma"]), 0))
+        for tid, pts in sorted(by.items()):
+            pts.sort()
+            xy = [en({"lat_deg": a, "lon_deg": b}) for _, a, b, _, _ in pts]
+            tracks.append({"id": tid, "segments": [[*xy[k], *xy[k + 1]] for k in range(len(xy) - 1)]})
+        for o in obs:
+            if o["kind"] == "platform_sighting" and o["value"]["track_id"] in by:
+                v = o["value"]
+                la, lo, _ = TracksModule.platform_at(sorted(by[v["track_id"]]), [float(v["time_s"])], 0.5)
+                x, y = en({"lat_deg": float(la[0]), "lon_deg": float(lo[0])})
+                sightings.append({"id": v["track_id"], "x": x, "y": y, "time_s": v["time_s"], "bearing_deg": v.get("bearing_deg"),
+                                  "range_m": v.get("range_m"), "max_range_m": v.get("max_range_m")})
     tx, ty = en(sc.truth["unknown"])
     out: dict[str, Any] = {
         "scenario_id": sc.scenario_id, "generator": sc.generator, "seed": sc.seed, "params": sc.params, "module_params": sc.module_params,
         "origin": origin.to_record(), "half_width_m": reg["half_width_m"], "points": points, "bearings": bearings,
-        "metadata": metadata, "issues": issues, "observations": obs, "file": sc.to_bytes().decode("utf-8"), "prior": prior,
+        "metadata": metadata, "tracks": tracks, "sightings": sightings, "issues": issues, "observations": obs, "file": sc.to_bytes().decode("utf-8"), "prior": prior,
         "truth": {"x": tx, "y": ty, **sc.truth["unknown"], "heading_deg": sc.truth.get("heading_deg"),
                   "forged": sc.noise.get("force") == "tampered"},
     }
@@ -781,7 +800,7 @@ def case_inspect(body: dict) -> dict:
             claims.append({"id": c["id"], "lineage": c["lineage"], "statement": c["statement"], "band": c["confidence_band"],
                            "status": c["status"], "versions": c["versions"], "author": c["author"], "seq": c["seq"],
                            "basis": (c.get("basis") or {}).get("kind"), "probability": (c.get("basis") or {}).get("probability"),
-                           "reviews": [{"reviewer": r["reviewer"], "outcome": r["outcome"], "challenge": r["challenge"],
+                           "reviews": [{"id": r["id"], "reviewer": r["reviewer"], "outcome": r["outcome"], "challenge": r["challenge"],
                                         "response": r.get("response")} for r in revs]})
         cmap = claims_map(folder)
     except Exception as exc:  # claims are optional; a damaged record still gets its verification report
@@ -819,18 +838,20 @@ def case_report(body: dict) -> dict:
 
 # --------------------------------------------------------------------------- method cards and locales
 def method_cards() -> list[dict]:
-    root = _repo_compliance()
+    from ..report.case_report import method_card_dir
+    root = method_card_dir()
     if root is None:
         return []
     return [{"name": p.stem, "title": p.read_text(encoding="utf-8").splitlines()[0].lstrip("# ").strip()}
-            for p in sorted((root / "method_cards").glob("*.md")) if p.stem != "TEMPLATE"]
+            for p in sorted(root.glob("*.md")) if p.stem != "TEMPLATE"]
 
 
 def method_card(name: str) -> dict:
-    root = _repo_compliance()
+    from ..report.case_report import method_card_dir
+    root = method_card_dir()
     if root is None or not name.replace("-", "").replace("_", "").isalnum():
         raise ApiError("card_unknown", "no such method card", 404)
-    path = root / "method_cards" / f"{name}.md"
+    path = root / f"{name}.md"
     if not path.is_file():
         raise ApiError("card_unknown", "no such method card", 404)
     return {"name": name, "markdown": path.read_text(encoding="utf-8")}
@@ -858,3 +879,212 @@ def locale(tag: str) -> dict:
 
 def runtime() -> dict:
     return {"python": sys.version.split()[0]}
+
+
+# --------------------------------------------------------------------------- case sessions (UI-08)
+# Actions the interface offers, with the roles that may take them (the ledger decides; this only greys out
+# buttons). Mirrors geoworkosint_verifier.roles.
+ACTIONS: dict[str, tuple[str, ...]] = {
+    "note": ("case_lead", "investigator", "reviewer", "auditor"),
+    "claim": ("case_lead", "investigator"),
+    "review": ("reviewer",),
+    "respond": ("case_lead", "investigator"),
+    "finalise": ("case_lead", "investigator"),
+    "measure": ("case_lead", "investigator"),
+    "export": ("case_lead", "investigator"),
+    "checkpoint": ("case_lead", "investigator", "reviewer", "auditor", "read_only"),
+}
+SESSION_IDLE_S = 3600
+
+
+class CaseSessions:
+    """Cases opened for work in this interface, each with the signing key of the person working on it.
+
+    Keys and passphrases are used once, to open the case, and never kept, logged or returned; the open case
+    holds the key in memory until it is closed, the interface stops, or an hour passes without use.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._open: dict[str, dict] = {}
+
+    # ---------------------------------------------------------------- opening and closing
+    def open(self, body: dict) -> dict:
+        from ..case import Case, CaseError
+        from ..keys import Signer
+        from ..vault import VaultLocked
+        raw = body.get("path")
+        if not isinstance(raw, str) or not raw.strip():
+            raise ApiError("path_missing", "no folder given")
+        folder = Path(raw.strip()).expanduser()
+        if not folder.is_dir():
+            raise ApiError("path_not_folder", "that is not a folder", path=str(folder))
+        key = body.get("key") or {}
+        try:
+            if key.get("keyring_id"):
+                signer = Signer.load_from_keyring(str(key["keyring_id"]), key.get("passphrase") or None)
+            elif key.get("file"):
+                if not key.get("user_id"):
+                    raise ApiError("user_missing", "say whose key this is (their user id)")
+                signer = Signer.load(Path(str(key["file"])).expanduser(), str(key.get("passphrase") or ""), str(key["user_id"]))
+            else:
+                raise ApiError("key_missing", "choose a key file or a key in this computer's credential store")
+        except ApiError:
+            raise
+        except Exception as exc:  # wrong passphrase, unreadable file, no such keyring entry
+            raise ApiError("key_unusable", f"the key could not be used: {type(exc).__name__}", status=403) from None
+        with self._lock:
+            for sid, s in self._open.items():
+                if s["path"] == str(folder.resolve()):
+                    raise ApiError("case_open_already", "this case is already open in this interface; close it first", status=409)
+        try:
+            case = Case.open(folder, signer, vault_passphrase=body.get("vault_passphrase") or None)
+        except VaultLocked:
+            raise ApiError("vault_passphrase", "this case's vault is encrypted: give its passphrase", status=403) from None
+        except (CaseError, ValueError) as exc:
+            raise ApiError("case_unopenable", str(exc), status=409) from None
+        except Exception as exc:  # e.g. the database of a server-mode case cannot be reached
+            raise ApiError("case_unopenable", f"{type(exc).__name__}: {exc}", status=409) from None
+        roles = case.roles_of(signer.user_id)
+        if not roles:
+            case.close()
+            raise ApiError("not_a_member", "this key does not belong to anyone in the case", status=403)
+        sid = uuid.uuid4().hex
+        import time
+        with self._lock:
+            self._open[sid] = {"case": case, "path": str(folder.resolve()), "used": time.monotonic(), "lock": threading.Lock()}
+        return {"session": sid, **self._summary(case)}
+
+    def close(self, body: dict) -> dict:
+        with self._lock:
+            s = self._open.pop(str(body.get("session", "")), None)
+        if s is None:
+            raise ApiError("session_unknown", "that case is not open", status=404)
+        with s["lock"]:
+            s["case"].close()
+        return {"closed": True}
+
+    def close_all(self) -> None:
+        with self._lock:
+            items, self._open = list(self._open.values()), {}
+        for s in items:
+            try:
+                s["case"].close()
+            except Exception:
+                pass
+
+    def _get(self, body: dict) -> dict:
+        import time
+        now = time.monotonic()
+        with self._lock:
+            for sid in [k for k, v in self._open.items() if now - v["used"] > SESSION_IDLE_S]:
+                stale = self._open.pop(sid)
+                try:
+                    stale["case"].close()
+                except Exception:
+                    pass
+            s = self._open.get(str(body.get("session", "")))
+            if s is None:
+                raise ApiError("session_unknown", "that case is not open (it may have been closed after an hour unused)", status=404)
+            s["used"] = now
+        return s
+
+    @staticmethod
+    def _summary(case) -> dict:
+        user = case.signer.user_id
+        roles = sorted(case.roles_of(user))
+        return {"case_id": case.case_id, "path": str(case.case_dir), "user_id": user, "roles": roles,
+                "allowed": sorted(a for a, who in ACTIONS.items() if set(who) & set(roles))}
+
+    # ---------------------------------------------------------------- doing things
+    def act(self, action: str, body: dict) -> dict:
+        from ..case import CaseError
+        from ..reason.claims import ClaimError
+        s = self._get(body)
+        case = s["case"]
+        just = str(body.get("justification") or "").strip()
+        with s["lock"]:
+            try:
+                result = self._do(case, action, body, just)
+            except PermissionError as exc:
+                raise ApiError("role_denied", str(exc), status=403) from None
+            except ClaimError as exc:                  # refusals about who is acting are 403, the rest 409
+                who = exc.code in ("same_person", "not_author", "reviewer_finalising")
+                raise ApiError(exc.code, str(exc), status=403 if who else 409) from None
+            except (CaseError, ValueError, KeyError) as exc:
+                raise ApiError("action_failed", f"{type(exc).__name__}: {exc}", status=409) from None
+            return {"result": result, "state": case_inspect({"path": str(case.case_dir)}), **self._summary(case)}
+
+    def state(self, body: dict) -> dict:
+        s = self._get(body)
+        with s["lock"]:
+            return {"state": case_inspect({"path": str(s["case"].case_dir)}), **self._summary(s["case"])}
+
+    def _do(self, case, action: str, body: dict, just: str) -> dict:
+        from importlib import import_module
+        C = import_module("geoworkosint.reason.claims")        # the package also exports functions of these names
+        R = import_module("geoworkosint.reason.review")
+
+        def text(name: str, need: bool = True) -> str:
+            v = str(body.get(name) or "").strip()
+            if need and not v:
+                raise ApiError("field_missing", f"{name} is required", field=name)
+            return v
+
+        if action == "note":
+            return {"seq": case.note(text("text"))["seq"]}
+        if action == "checkpoint":
+            return {"seq": case.checkpoint()["seq"]}
+        if action == "claim.create":
+            runs = body.get("runs") or []
+            if not isinstance(runs, list) or not all(isinstance(r, str) for r in runs) or not runs:
+                raise ApiError("field_missing", "choose at least one model run", field="runs")
+            rec = C.create_claim(case, text("statement"), text("band"), runs, justification=just)
+            return {"claim": rec["claim"]["id"], "seq": rec["event"]["seq"]}
+        if action == "claim.submit":
+            return {"claim": C.submit_for_review(case, text("claim"), just)["claim"]["id"]}
+        if action == "claim.withdraw":
+            return {"claim": C.withdraw(case, text("claim"), text("reason"))["claim"]["id"]}
+        if action == "review":
+            return {"review": R.review(case, text("claim"), text("outcome"), text("challenge", need=False), just)["review"]["id"]}
+        if action == "review.respond":
+            return {"review": R.respond(case, text("review"), text("response"), just)["review"]["id"]}
+        if action == "finalise":
+            return {"claim": R.finalise(case, text("claim"), just)["claim"]["id"]}
+        if action == "runs":
+            return {"runs": sorted(C.model_run_shas(case))}
+        if action == "export":
+            from ..report.export import export_bundle
+            out = Path(text("out")).expanduser()
+            r = export_bundle(case, out, profile=str(body.get("profile") or "standard"), justification=just)
+            return {"out": r["path"], "manifest_sha256": r["manifest_sha256"], "seq": r["event"]["seq"],
+                    "objects": len((r["manifest"].get("objects") or {}).get("included") or [])}
+        raise ApiError("not_found", "no such action", 404)
+
+    def record_measurements(self, body: dict, media: "Media") -> dict:
+        """Record the items measured on an open still image as a measurement set of that image in the case."""
+        from ..media.measure import MeasureError, measurement_file, record_measurements
+        s = self._get(body)
+        info = media.describe(str(body.get("id", "")))
+        if info["frames"] != 1:
+            raise ApiError("still_only", "measurements on video frames are recorded from a frame extracted into the case first")
+        items = body.get("items")
+        if not isinstance(items, list) or not items:
+            raise ApiError("items_missing", "nothing has been measured")
+        lens = _lens(body.get("lens"), info["width"], info["height"])
+        try:
+            doc = measurement_file({"file": info["name"], "sha256": info["sha256"], "frame": 0, "time_s": None}, lens, items)
+        except MeasureError as exc:
+            raise ApiError(exc.code, str(exc)) from None
+        case = s["case"]
+        with s["lock"]:
+            if case.object_status(info["sha256"]) != "live":
+                raise ApiError("not_in_case", "this picture is not an object of the open case: add it to the case first", status=409)
+            try:
+                r = record_measurements(case, info["sha256"], lens, items, doc["observations"],
+                                        justification=str(body.get("justification") or "").strip())
+            except PermissionError as exc:
+                raise ApiError("role_denied", str(exc), status=403) from None
+            except MeasureError as exc:
+                raise ApiError(exc.code, str(exc)) from None
+        return {"measurement_set_sha256": r["measurement_set_sha256"], "seq": r["event"]["seq"], "count": len(doc["observations"])}

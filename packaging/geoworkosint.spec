@@ -18,8 +18,8 @@ datas = [
     # Worker scripts run in separate processes (see packaging/launcher.py), so they ship as source too.
     (str(PKG / "extract" / "pyworker.py"), "geoworkosint/extract"),
     (str(PKG / "geodata" / "worker.py"), "geoworkosint/geodata"),
-    # Method cards, so that reports from the packaged program cite them by hash.
-    (str(ROOT / "compliance" / "method_cards"), "compliance/method_cards"),
+    # Method cards, so that reports from the packaged program cite them by hash (the package's own copy).
+    (str(PKG / "method_cards"), "geoworkosint/method_cards"),
     # The verifier's source, which export bundles copy for their recipients.
     (str(SRC / "geoworkosint_verifier"), "geoworkosint_verifier"),
 ]
@@ -28,7 +28,7 @@ hiddenimports = collect_submodules("geoworkosint") + collect_submodules("geowork
 
 for name in ("skyfield_data", "jsonschema_specifications", "jsonschema"):
     datas += collect_data_files(name)
-for name in ("rasterio", "pyogrio", "pyproj", "shapely", "c2pa", "pikepdf", "skyfield", "webview"):
+for name in ("rasterio", "pyogrio", "pyproj", "shapely", "c2pa", "pikepdf", "skyfield", "webview", "gpxpy", "pyrage", "keyring"):
     try:
         d, b, h = collect_all(name)
     except Exception:          # an optional library that is not installed in the build environment

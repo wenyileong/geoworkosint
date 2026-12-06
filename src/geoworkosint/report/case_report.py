@@ -48,13 +48,15 @@ RAMP = ("#eef4fb", "#cfe0f3", "#a6c6e8", "#78a7da", "#4c86c8", "#2a66ad", "#164a
 
 
 def method_card_dir() -> Path | None:
-    """The method cards shipped with a source checkout (they are not installed as package data)."""
+    """The method cards: those of a source checkout (``compliance/method_cards``, the source of truth) when
+    running from one, otherwise the copy installed with the package (GOV-09)."""
     here = Path(__file__).resolve()
     for parent in here.parents:
         d = parent / "compliance" / "method_cards"
         if d.is_dir():
             return d
-    return None
+    d = here.parents[1] / "method_cards"
+    return d if d.is_dir() else None
 
 
 def method_cards() -> dict[str, dict]:
@@ -432,8 +434,9 @@ def record_case_report(case, *, reproduce: bool = True, justification: str = "")
         # Nothing analysed yet: the report describes the case as it stands, so it rests on every live object.
         events = load_events(case.case_dir)
         removed = {i["sha256"] for ev in events if ev["type"] == "tombstone" for i in ev.get("inputs") or []}
+        from ..dp import restricted
         inputs = sorted({o["sha256"] for ev in events if ev["type"] in ("ingest", "derive")
-                         for o in ev.get("outputs") or []} - removed)
+                         for o in ev.get("outputs") or []} - removed - restricted(case.case_dir))
         r["relied_on"] = inputs
     if not inputs:
         raise ValueError("the case holds no objects, so there is nothing for a report to rest on")

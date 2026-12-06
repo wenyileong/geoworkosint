@@ -207,6 +207,11 @@ def scenario_constraints(sc: Scenario):
         from ..modules.m5_doppler import DopplerModule
         out.append(Constraint(DopplerModule(), [o for o in sc.observations if o["kind"] in doppler_kinds],
                               sc.module_params.get("M5_doppler", {}), "M5_doppler"))
+    track_kinds = ("track_point", "platform_sighting")
+    if any(o["kind"] in track_kinds for o in sc.observations):
+        from ..modules.m6_tracks import TracksModule
+        out.append(Constraint(TracksModule(), [o for o in sc.observations if o["kind"] in track_kinds],
+                              sc.module_params.get("M6_tracks", {}), "M6_tracks"))
     terrain_obs = [o for o in sc.observations if o["kind"] == "elevation_angle"]
     if terrain_obs:
         from ..modules.m3_terrain import TerrainModule

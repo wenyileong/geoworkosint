@@ -14,7 +14,7 @@ Running it
 Other ways to start it (from a command prompt in this folder)
   GeoWorkOSINT.exe --window          the interface in its own window instead of the browser
                                      (uses Microsoft Edge WebView2, part of Windows 10 and 11)
-  GeoWorkOSINT.exe selftest          check this copy works end to end (about half a minute)
+  GeoWorkOSINT.exe selftest          check this copy works end to end (about a minute)
   GeoWorkOSINT.exe verify CASE       check a case folder with the standalone verifier
   GeoWorkOSINT.exe verify --bundle BUNDLE
                                      check an export bundle
@@ -30,7 +30,13 @@ In this folder
 - GeoWorkOSINT.exe and _internal: the program (keep them together).
 - README.md, CHANGELOG.md, docs: the project documentation and build plan.
 - THIRD_PARTY_NOTICES.txt: licences of the components bundled in the program.
+- sbom.cdx.json: the software bill of materials (CycloneDX), listing every component the
+  program was built from, with versions and licences.
 - SHA256SUMS.txt (beside the zip file): hashes to check the download.
+
+Checking where it was built
+GitHub signs a statement of the build that made each download. With the GitHub command-line
+tool installed:  gh attestation verify GeoWorkOSINT_<version>_windows.zip --repo wenyileong/geoworkosint
 
 Licence
 No licence has been chosen yet for GeoWork OSINT's own code: all rights are reserved by the

@@ -67,6 +67,12 @@ ROUTES: tuple[tuple[str, str, str], ...] = (
     ("POST", "/api/audio/event", "the observation one marked sound event gives {item}"),
     ("POST", "/api/audio/file", "the event file of a recording, for download {id, items}"),
     ("POST", "/api/audio/sync", "the clock offset between two open recordings by cross-correlation {id_a, id_b, max_lag_s, start_s, end_s}"),
+    ("POST", "/api/session/open", "open a case for work with the user's own key {path, key: {file, user_id, passphrase} | {keyring_id}, vault_passphrase}"),
+    ("POST", "/api/session/close", "close a case opened for work {session}"),
+    ("POST", "/api/session/state", "the open case: who is working, their roles, objects and claims {session}"),
+    ("POST", "/api/session/{action}", "record in the open case, checked against the user's roles: note, checkpoint, runs, claim.create, "
+                                      "claim.submit, claim.withdraw, review, review.respond, finalise, export {session, ...}"),
+    ("POST", "/api/session/measurements", "record the items measured on an open picture in the open case {session, id, lens, items}"),
     ("POST", "/api/quit", "stop the server"),
 )
 
@@ -95,6 +101,11 @@ class AppServer(ThreadingHTTPServer):
         self.web = i18n.web_dir()
         self.basemaps = api.Basemaps()
         self.media = api.Media()
+        self.cases = api.CaseSessions()
+
+    def server_close(self) -> None:
+        self.cases.close_all()            # releases each open case's ledger and drops the keys from memory
+        super().server_close()
 
     @property
     def url(self) -> str:
@@ -273,10 +284,16 @@ class Handler(BaseHTTPRequestHandler):
             ("audio", "event"): lambda: api.audio_event(body),
             ("audio", "file"): lambda: api.audio_file(body, self.server.media),
             ("audio", "sync"): lambda: api.audio_sync(body, self.server.media),
+            ("session", "open"): lambda: self.server.cases.open(body),
+            ("session", "close"): lambda: self.server.cases.close(body),
+            ("session", "state"): lambda: self.server.cases.state(body),
+            ("session", "measurements"): lambda: self.server.cases.record_measurements(body, self.server.media),
         }
         key = tuple(parts)
         if key in table:
             return 200, table[key]()
+        if len(parts) == 2 and parts[0] == "session":
+            return 200, self.server.cases.act(parts[1], body)
         if parts == ["calibration"]:
             return 202, api.calibration_job(body, jobs)
         if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "cancel":

@@ -18,7 +18,7 @@ hachoir,GPL-2.0-or-later,B,subprocess,N,planned,2,2026-12-05,Optional secondary 
 Sherloq,GPL-3.0-only,B,subprocess,N,planned,5,2026-12-05,External exploratory tool only
 exiv2,GPL-2.0-or-later,B,none,N,rejected,,2026-12-05,Not used; ExifTool covers the same ground
 PyMuPDF,AGPL-3.0-only,C,none,N,rejected,,2026-12-05,Not used because of AGPL terms
-pillow,MIT-CMU,A,import,N,test,2,2026-12-05,Generates synthetic test images only
+pillow,MIT-CMU,A,import,Y,optional:dp,2,2026-12-05,"Synthetic test images; since Phase 9 also image redaction, run only in the isolated worker; bundled in the Windows program"
 geographiclib,MIT,A,import,Y,optional:geo,3,2026-12-05,"Geodesic direct and inverse problems (Karney); bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
 pyproj,MIT,A,import,Y,optional:geo,3,2026-12-05,"PROJ bindings: vectorised geodesics and local topocentric frames; wheels bundle PROJ (MIT); bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
 numpy,BSD-3-Clause,A,import,Y,optional:geo,3,2026-12-05,"Arrays for likelihood grids; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
@@ -34,3 +34,14 @@ Playwright,Apache-2.0,A,test-only,N,external,5,2026-12-05,Optional browser tests
 sgp4,MIT,A,import,Y,optional:solar,7,2026-12-05,"SGP4 propagator (Rhodes) used through Skyfield's EarthSatellite; installed with skyfield; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
 pywebview,BSD-3-Clause,A,import,Y,optional:window,8,2026-12-06,"Native window around the local interface; bundled in the Windows program with its Windows dependencies (pythonnet MIT, clr-loader MIT, bottle MIT, proxy-tools), listed with their licences in THIRD_PARTY_NOTICES.txt"
 PyInstaller,GPL-2.0-or-later WITH Bootloader-exception,A,build,Y,build,8,2026-12-06,"Builds the Windows program; only its bootloader is in the program, and the Bootloader Exception permits distributing the bundled program on any terms"
+gpxpy,Apache-2.0,A,import,Y,optional:tracks,9,2026-12-06,"GPX track files for M6 (the format parser is the library's, not first-party); bundled in the Windows program"
+pyrage,MIT,A,import,Y,optional:encryption,9,2026-12-06,"age encryption (X25519 and scrypt) for the vault at rest and backups: an established format and implementation (rage, MIT OR Apache-2.0), not first-party cryptography"
+keyring,MIT,A,import,Y,optional:keystore,9,2026-12-06,"Operating system credential store for signing keys (Windows Credential Manager through pywin32-ctypes, BSD-3-Clause; macOS Keychain; Secret Service through SecretStorage, BSD-3-Clause)"
+pg8000,BSD-3-Clause,A,import,N,optional:server,9,2026-12-06,"Pure-Python PostgreSQL driver for server mode; not bundled in the Windows program"
+boto3,Apache-2.0,A,import,N,optional:server,9,2026-12-06,"S3 API client for write-once replicas in Object Lock storage (botocore and s3transfer Apache-2.0); not bundled"
+moto,Apache-2.0,A,import,N,test,9,2026-12-06,"S3 emulator used only by the test suite for the object-lock replica"
+opentimestamps-client,LGPL-3.0-or-later,B,subprocess,N,external,9,2026-12-06,"The ots program, installed separately by the user; run as a separate process, never imported or bundled"
+cyclonedx-bom,Apache-2.0,A,subprocess,N,test,9,2026-12-06,"Writes the CycloneDX software bill of materials of the build environment; also locked as a build tool"
+uv,Apache-2.0 OR MIT,A,subprocess,N,build,9,2026-12-06,"Development tool that resolves and hashes the Windows build lockfile (scripts/lock_build.py); not used by the build itself or shipped"
+bandit,Apache-2.0,A,subprocess,N,build,9,2026-12-06,"Static security analysis of the source in CI (security-scan job); not shipped"
+pip-audit,Apache-2.0,A,subprocess,N,build,9,2026-12-06,"Checks the build lockfile against published vulnerabilities in CI; not shipped"

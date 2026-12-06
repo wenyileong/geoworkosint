@@ -142,5 +142,10 @@ def finalise(case, claim_id: str, justification: str = "") -> dict:
     live = [r for r in approving if keys.get(r["reviewer"], {}).get("live") and r["reviewer_signed"]]
     if not live:
         raise ClaimError("reviewer_key_revoked", "the approving reviewer's key has since been revoked")
+    me = case.signer.user_id
+    if me == live[-1]["reviewer"]:
+        raise ClaimError("reviewer_finalising", "the person who approved a claim may not also make it final")
+    if me != cur["author"] and "case_lead" not in case.roles_of(me):
+        raise ClaimError("not_author", "only the claim's author or a case lead may make it final")
     return revise_claim(case, cur["lineage"], status="final", justification=justification or "finalised after review",
                         _review_sha=live[-1]["reviewer_sha256"])

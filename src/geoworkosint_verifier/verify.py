@@ -48,6 +48,8 @@ from .events import (
     verify_signature,
 )
 from .merkle import tree_hash, verify_inclusion
+from .receipts import check_receipt
+from .roles import RoleBook
 
 PASS, INFO, WARN, FAIL = "PASS", "INFO", "WARN", "FAIL"
 _ORDER = {PASS: 0, INFO: 0, WARN: 1, FAIL: 2}
@@ -276,7 +278,8 @@ def _check_anchor_token(params: dict[str, Any], message: bytes, tsa_roots: list[
     return False
 
 
-def verify_events(events: list[dict[str, Any]], report: Report, tsa_roots: list[Any] | None = None) -> dict[str, Any]:
+def verify_events(events: list[dict[str, Any]], report: Report, tsa_roots: list[Any] | None = None,
+                  log_keys: dict[str, str] | None = None) -> dict[str, Any]:
     """Check chain, signatures, keys, object references, checkpoints and anchors."""
     tsa_roots = tsa_roots or []
     keys: dict[str, _Key] = {}
@@ -292,6 +295,7 @@ def verify_events(events: list[dict[str, Any]], report: Report, tsa_roots: list[
     pending_handoff: tuple[int, Any] | None = None
     transfer_ids: set[Any] = set()
     last_transfer_out: dict[str, Any] | None = None
+    book = RoleBook()
 
     for i, ev in enumerate(events):
         if not ev or not _shape_ok(ev, i, report):
@@ -380,6 +384,15 @@ def verify_events(events: list[dict[str, Any]], report: Report, tsa_roots: list[
             if not verify_signature(actor["key_id"].split(":", 1)[1], signing_message(recomputed), ev["signature"]):
                 report.add(FAIL, "bad-signature", "signature does not verify", i)
 
+        # --- roles: what the signer was allowed to record, then any change the event makes
+        if signer is not None and i > 0:
+            why = book.denied(ev, {k: v.user_id for k, v in keys.items()})
+            if why:
+                report.add(FAIL, "role-denied", why, i)
+        problem = book.apply(ev)
+        if problem:
+            report.add(FAIL, "role-invalid", problem, i)
+
         if etype == "key.create":
             pk = params.get("public_key")
             if not isinstance(pk, str) or not HEX64.match(pk):
@@ -436,6 +449,24 @@ def verify_events(events: list[dict[str, Any]], report: Report, tsa_roots: list[
                 report.add(FAIL, "anchor-target", "anchor does not refer to a valid earlier checkpoint", i)
             elif params.get("status") == "failed":
                 report.add(WARN, "anchor-failed", f"anchoring of checkpoint {cp_seq} failed: {params.get('error', '')}", i)
+            elif params.get("status") == "ok" and isinstance(params.get("token_b64"), str) and \
+                    str(params.get("provider", "")).startswith("transparency:"):
+                try:
+                    receipt = strict_loads(base64.b64decode(params["token_b64"], validate=True).decode("utf-8"))
+                except (ValueError, StrictJSONError, UnicodeDecodeError):
+                    receipt = None
+                outcome, why = check_receipt(receipt, anchor_message(case_id, cp_seq, root), log_keys)
+                if outcome == "ok":
+                    report.add(INFO, "receipt-verified", f"checkpoint {cp_seq} is in transparency log {receipt['log_id'][:24]}...", i)
+                    anchored_size = max(anchored_size, cp_seq)
+                elif outcome == "unchecked":
+                    report.add(WARN, "receipt-unchecked", why, i)
+                else:
+                    report.add(FAIL, "receipt-invalid", why, i)
+            elif params.get("status") == "ok" and isinstance(params.get("token_b64"), str) and \
+                    str(params.get("provider", "")).startswith("opentimestamps"):
+                report.add(WARN, "anchor-ots-unchecked", "an OpenTimestamps proof is recorded; this verifier does not read its "
+                                                         "format: check it with the ots tool (ots verify)", i)
             elif params.get("status") == "ok" and isinstance(params.get("token_b64"), str):
                 if _check_anchor_token(params, anchor_message(case_id, cp_seq, root), tsa_roots, i, report):
                     anchored_size = max(anchored_size, cp_seq)
@@ -465,6 +496,7 @@ def verify_events(events: list[dict[str, Any]], report: Report, tsa_roots: list[
                    f"{len(events) - anchored_size} event(s) after the last verified anchor are protected only by the hash chain and signatures")
     return {
         "hashes": hashes,
+        "roles": {u: sorted(r) for u, r in book.roles.items()},
         "created": created,
         "tombstoned": tombstoned,
         "chain_ok": chain_ok,
@@ -537,6 +569,9 @@ def verify_reviews(events: list[dict[str, Any]], state: dict[str, Any], read: An
                     and rev_ev["actor"]["user_id"] == rv.get("reviewer") and rv.get("reviewer") != rec.get("author")
                     and k.get("user_id") == rv.get("reviewer") and (revoked is None or revoked > ev["seq"])):
                 good = True
+        approvers = {rv.get("reviewer") for rv, _ in cited if rv.get("outcome") == "approved"}
+        if good and ev["actor"]["user_id"] in approvers:
+            report.add(FAIL, "finalised-by-reviewer", f"claim {cid} was made final by the person who approved it", ev["seq"])
         if not good and (prev is None or any(i["sha256"] in unavailable for i in ev.get("inputs") or [])):
             report.add(WARN, "four-eyes-unchecked", f"claim {cid} is final, but the claim version or review it rests on is not "
                        "available here, so the four-eyes rule could not be checked", ev["seq"])
@@ -547,7 +582,22 @@ def verify_reviews(events: list[dict[str, Any]], state: dict[str, Any], read: An
 BUNDLE_FORMAT = "geoworkosint/export-bundle/v1"
 
 
-def verify_bundle(bundle_dir: Path | str, tsa_roots: list[Any] | None = None) -> Report:
+def _manifest_shape(m: dict[str, Any]) -> str | None:
+    """What is wrong with the shape of a bundle manifest, before any of it is trusted (None if nothing)."""
+    files = m.get("files") or {}
+    if not isinstance(files, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
+        return "files must map paths to hashes"
+    for key in ("ledger", "objects"):
+        if not isinstance(m.get(key) or {}, dict):
+            return f"{key} must be an object"
+    objs = m.get("objects") or {}
+    for key in ("included", "withheld"):
+        if not isinstance(objs.get(key) or [], list) or not all(isinstance(x, str) for x in objs.get(key) or []):
+            return f"objects.{key} must be a list of hashes"
+    return None
+
+
+def verify_bundle(bundle_dir: Path | str, tsa_roots: list[Any] | None = None, log_keys: dict[str, str] | None = None) -> Report:
     """Check an export bundle: its manifest, the ledger it carries, the inclusion proofs, the objects
     supplied and the four-eyes rule. Objects the manifest lists as withheld may be absent."""
     bundle_dir = Path(bundle_dir)
@@ -565,8 +615,13 @@ def verify_bundle(bundle_dir: Path | str, tsa_roots: list[Any] | None = None) ->
     except (UnicodeDecodeError, ValueError, StrictJSONError) as exc:
         report.add(FAIL, "manifest-unreadable", f"manifest.json cannot be read: {exc}")
         return report
-    if manifest.get("format") != BUNDLE_FORMAT:
-        report.add(FAIL, "manifest-format", f"unknown bundle format {manifest.get('format')!r}")
+    if not isinstance(manifest, dict) or manifest.get("format") != BUNDLE_FORMAT:
+        fmt = manifest.get("format") if isinstance(manifest, dict) else type(manifest).__name__
+        report.add(FAIL, "manifest-format", f"unknown bundle format {fmt!r}")
+        return report
+    problem = _manifest_shape(manifest)
+    if problem:
+        report.add(FAIL, "manifest-format", f"manifest.json is malformed: {problem}")
         return report
     listed = manifest.get("files") or {}
     for rel, sha in sorted(listed.items()):
@@ -584,7 +639,7 @@ def verify_bundle(bundle_dir: Path | str, tsa_roots: list[Any] | None = None) ->
     if not events:
         report.add(FAIL, "no-ledger", "the bundle carries no ledger")
         return report
-    state = verify_events(events, report, tsa_roots)
+    state = verify_events(events, report, tsa_roots, log_keys)
     led = manifest.get("ledger") or {}
     if state["case_id"] != manifest.get("case_id"):
         report.add(FAIL, "case-mismatch", "the ledger belongs to a different case than the manifest names")
@@ -635,9 +690,11 @@ def verify_bundle(bundle_dir: Path | str, tsa_roots: list[Any] | None = None) ->
     return report
 
 
-def verify_vault(case_dir: Path, state: dict[str, Any], report: Report) -> None:
+def verify_vault(case_dir: Path, state: dict[str, Any], report: Report, decrypt: Any = None) -> None:
     created, tombstoned = state["created"], state["tombstoned"]
     referenced = set(created)
+    encrypted = (case_dir / "vault" / "encryption.json").is_file()
+    unchecked = 0
     for sha, info in sorted(created.items()):
         path = case_dir.joinpath(*object_relpath(sha))
         if sha in tombstoned:
@@ -647,7 +704,18 @@ def verify_vault(case_dir: Path, state: dict[str, Any], report: Report) -> None:
         if not path.is_file():
             report.add(FAIL, "object-missing", f"object {sha[:12]}... is missing from the vault", info["seq"])
             continue
-        actual, actual3, size = _file_sha256(path)
+        if encrypted:
+            if decrypt is None:
+                unchecked += 1
+                continue
+            try:
+                plain = decrypt(path.read_bytes())
+            except Exception:
+                report.add(FAIL, "object-undecryptable", f"object {sha[:12]}... cannot be decrypted with the case's key", info["seq"])
+                continue
+            actual, actual3, size = hashlib.sha256(plain).hexdigest(), hashlib.sha3_256(plain).hexdigest(), len(plain)
+        else:
+            actual, actual3, size = _file_sha256(path)
         if actual != sha:
             report.add(FAIL, "object-altered", f"object {sha[:12]}... no longer matches its hash", info["seq"])
             continue
@@ -657,6 +725,9 @@ def verify_vault(case_dir: Path, state: dict[str, Any], report: Report) -> None:
                 report.add(FAIL, "object-size", f"object {sha[:12]}... size differs from the ingest record", info["seq"])
             if params.get("sha3_256") not in (None, actual3):
                 report.add(FAIL, "object-sha3", f"object {sha[:12]}... SHA3-256 differs from the ingest record", info["seq"])
+    if unchecked:
+        report.add(WARN, "vault-encrypted", f"{unchecked} object(s) are encrypted at rest and were checked for presence only; "
+                                             "verify with the case's key, or check an export bundle, to check their contents")
     root = case_dir.joinpath(*VAULT_OBJECTS)
     if root.is_dir():
         for path in sorted(p for p in root.rglob("*") if p.is_file()):
@@ -668,7 +739,7 @@ def verify_vault(case_dir: Path, state: dict[str, Any], report: Report) -> None:
 
 
 ALLOWED_TOP_LEVEL = {"ledger", "vault", COPY_NOTICE}
-ALLOWED_LEDGER_FILES = {LEDGER_DB[-1], LEDGER_JSONL[-1]}
+ALLOWED_LEDGER_FILES = {LEDGER_DB[-1], LEDGER_JSONL[-1], "server.json"}
 
 
 def verify_layout(case_dir: Path, state: dict[str, Any], report: Report) -> None:
@@ -730,7 +801,9 @@ def verify_witnesses(hashes: list[str], witnesses: list[tuple[int, str]], report
 
 
 def verify_case(case_dir: Path | str, witnesses: list[tuple[int, str]] | None = None,
-                tsa_roots: list[Any] | None = None) -> Report:
+                tsa_roots: list[Any] | None = None, decrypt: Any = None, log_keys: dict[str, str] | None = None) -> Report:
+    """Verify a case folder. ``decrypt(stored_bytes) -> bytes`` is given by software holding the key of an
+    encrypted vault; without it, encrypted objects are checked for presence only."""
     case_dir = Path(case_dir)
     report = Report(str(case_dir))
     db_events = load_sqlite(case_dir.joinpath(*LEDGER_DB), report)
@@ -738,7 +811,9 @@ def verify_case(case_dir: Path | str, witnesses: list[tuple[int, str]] | None = 
     if db_events is None and jl_events is None:
         report.add(FAIL, "no-ledger", "no ledger database or mirror found")
         return report
-    if db_events is None:
+    if db_events is None and (case_dir / "ledger" / "server.json").is_file():
+        report.add(INFO, "server-ledger", "the ledger's primary record is held in a database server; verifying its mirror in this folder")
+    elif db_events is None:
         report.add(WARN, "no-database", "ledger database missing; verifying the JSON Lines mirror only")
     if jl_events is None:
         report.add(WARN, "no-mirror", "JSON Lines mirror missing; verifying the database only")
@@ -758,13 +833,23 @@ def verify_case(case_dir: Path | str, witnesses: list[tuple[int, str]] | None = 
         elif len(jl_events) > len(db_events):
             report.add(FAIL, "mirror-ahead", f"mirror holds {len(jl_events) - len(db_events)} event(s) absent from the database")
 
-    state = verify_events(primary, report, tsa_roots)
-    verify_vault(case_dir, state, report)
+    state = verify_events(primary, report, tsa_roots, log_keys)
+    verify_vault(case_dir, state, report, decrypt)
     verify_layout(case_dir, state, report)
+    encrypted = (case_dir / "vault" / "encryption.json").is_file()
 
     def read(sha: str) -> bytes | None:
         path = case_dir.joinpath(*object_relpath(sha))
-        return path.read_bytes() if path.is_file() and sha not in state["tombstoned"] else None
+        if not path.is_file() or sha in state["tombstoned"]:
+            return None
+        if encrypted:
+            if decrypt is None:
+                return None
+            try:
+                return decrypt(path.read_bytes())
+            except Exception:
+                return None
+        return path.read_bytes()
     verify_reviews(primary, state, read, report)
     if witnesses:
         verify_witnesses(state["hashes"], witnesses, report)
@@ -814,15 +899,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--witness", action="append", type=_parse_witness, default=[],
                         help="externally held checkpoint as SIZE:ROOT (repeatable)")
     parser.add_argument("--tsa-root", action="append", default=[], help="PEM file of a trusted time-stamping root (repeatable)")
+    parser.add_argument("--log-key", action="append", default=[],
+                        help="public key (64 hex digits) of a trusted transparency log (repeatable)")
     parser.add_argument("--json", help="also write the report as JSON to this path")
     args = parser.parse_args(argv)
+    logs = {}
+    for k in args.log_key:
+        if not HEX64.match(k.strip().lower()):
+            parser.error("a log key is 64 hexadecimal digits")
+        logs[key_id_for(k.strip().lower())] = k.strip().lower()
     roots = []
     if args.tsa_root:
         from cryptography import x509
 
         for path in args.tsa_root:
             roots.append(x509.load_pem_x509_certificate(Path(path).read_bytes()))
-    report = verify_bundle(args.case_dir, roots) if args.bundle else verify_case(args.case_dir, args.witness, roots)
+    report = (verify_bundle(args.case_dir, roots, logs) if args.bundle
+              else verify_case(args.case_dir, args.witness, roots, log_keys=logs))
     print(report.to_text())
     if args.json:
         Path(args.json).write_text(report.to_json(), encoding="utf-8")

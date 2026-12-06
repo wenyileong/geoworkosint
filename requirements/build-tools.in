@@ -1,0 +1,4 @@
+# Tools used to build the Windows program; locked with the program's own dependencies in build-windows.txt.
+pyinstaller==6.22.3
+cyclonedx-bom>=7
+setuptools>=68

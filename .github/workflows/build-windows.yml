@@ -2,6 +2,10 @@
 # - On every push, pull request and on demand: build, self-test, smoke-test, package and upload as an artifact.
 # - On a tag like v0.10.2: the same, then create a DRAFT release with the zip attached. Nothing is
 #   published until the author reviews the draft and presses "Publish release".
+# Supply chain (GOV-07): everything is installed from requirements/build-windows.txt with --require-hashes;
+# a CycloneDX software bill of materials of the build environment goes into the zip; and GitHub signs a
+# build-provenance statement (Sigstore) for the zip, the program and the bill of materials, which anyone can
+# check with `gh attestation verify GeoWorkOSINT_<version>_windows.zip --repo wenyileong/geoworkosint`.
 name: build-windows
 on:
   workflow_dispatch:
@@ -14,6 +18,10 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write       # to sign the provenance statement (Sigstore, keyless)
+      attestations: write
     timeout-minutes: 60
     env:
       PYTHONUTF8: "1"
@@ -24,8 +32,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install (build environment)
-        run: python -m pip install ".[anchor,extract,geo,geodata,solar]" "pyinstaller==6.22.3" "pywebview>=5.3"
+      - name: Install (build environment, from the hashed lockfile)
+        run: |
+          python -m pip install --require-hashes --no-deps -r requirements/build-windows.txt
+          python -m pip install --no-deps --no-build-isolation .
+          python -m pip check
       - name: Build
         run: |
           python packaging/version_info.py
@@ -61,6 +72,8 @@ jobs:
           $v = (python -c "import geoworkosint; print(geoworkosint.__version__)").Trim()
           $dir = "dist\GeoWorkOSINT"
           python packaging/third_party_notices.py "$dir\THIRD_PARTY_NOTICES.txt" $dir
+          python -m cyclonedx_py environment --pyproject pyproject.toml --output-format JSON --output-file "$dir\sbom.cdx.json"
+          Copy-Item "$dir\sbom.cdx.json" "GeoWorkOSINT_${v}_sbom.cdx.json"
           Copy-Item packaging\READ_ME_FIRST.txt, README.md, CHANGELOG.md $dir
           New-Item -ItemType Directory -Force "$dir\docs" | Out-Null
           Copy-Item docs\build-plan.md "$dir\docs"
@@ -68,14 +81,24 @@ jobs:
           Compress-Archive -Path $dir -DestinationPath $zip
           $h1 = (Get-FileHash "$dir\GeoWorkOSINT.exe" -Algorithm SHA256).Hash.ToLower()
           $h2 = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          "$h1  GeoWorkOSINT/GeoWorkOSINT.exe`n$h2  $zip" | Out-File -Encoding ascii SHA256SUMS.txt
+          $h3 = (Get-FileHash "GeoWorkOSINT_${v}_sbom.cdx.json" -Algorithm SHA256).Hash.ToLower()
+          "$h1  GeoWorkOSINT/GeoWorkOSINT.exe`n$h2  $zip`n$h3  GeoWorkOSINT_${v}_sbom.cdx.json" | Out-File -Encoding ascii SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
           "{0:N0} MB" -f ((Get-Item $zip).Length / 1MB)
+      - name: Signed build provenance (pushes to this repository only)
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            GeoWorkOSINT_*_windows.zip
+            GeoWorkOSINT_*_sbom.cdx.json
+            dist/GeoWorkOSINT/GeoWorkOSINT.exe
       - uses: actions/upload-artifact@v4
         with:
           name: GeoWorkOSINT-windows
           path: |
             GeoWorkOSINT_*_windows.zip
+            GeoWorkOSINT_*_sbom.cdx.json
             SHA256SUMS.txt
           if-no-files-found: error
   draft-release:
@@ -92,6 +115,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          { echo "Windows build of GeoWork OSINT ${GITHUB_REF_NAME#v}. Development version: synthetic data only, not yet externally validated."; echo; echo '**SHA-256**'; echo '```'; cat SHA256SUMS.txt; echo '```'; } > notes.md
+          { echo "Windows build of GeoWork OSINT ${GITHUB_REF_NAME#v}. Development version: synthetic data only, not yet externally validated."; echo; echo 'Check where it was built: `gh attestation verify GeoWorkOSINT_<version>_windows.zip --repo '"$GITHUB_REPOSITORY"'`'; echo; echo '**SHA-256**'; echo '```'; cat SHA256SUMS.txt; echo '```'; } > notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
-            --title "GeoWork OSINT ${GITHUB_REF_NAME#v}" --notes-file notes.md GeoWorkOSINT_*_windows.zip SHA256SUMS.txt
+            --title "GeoWork OSINT ${GITHUB_REF_NAME#v}" --notes-file notes.md GeoWorkOSINT_*_windows.zip GeoWorkOSINT_*_sbom.cdx.json SHA256SUMS.txt
