@@ -32,7 +32,7 @@ from . import __version__, schemas
 from .anchor import AnchorError, AnchorProvider
 from .keys import Signer
 from .ledger import LedgerError, LedgerStore
-from .vault import IntegrityError, StoredObject, Vault, setup_encryption, unlock, vault_decryptor
+from .vault import IntegrityError, StoredObject, Vault, release, setup_encryption, unlock, vault_decryptor
 
 
 KEPT_ROLES = frozenset({"claim", "review", "report"})   # never tombstoned (P9, EXPORT-05)
@@ -95,12 +95,18 @@ class Case:
         case_id = "case_" + uuid.uuid4().hex
         if vault_passphrase is not None:
             setup_encryption(case_dir, vault_passphrase)
-        if server_dsn_env is not None:
-            from .server_store import PostgresLedgerStore
-            store = PostgresLedgerStore.initialise(case_dir, case_id, server_dsn_env)
-        else:
-            store.connect(create=True)
+        try:
+            if server_dsn_env is not None:
+                from .server_store import PostgresLedgerStore
+                store = PostgresLedgerStore.initialise(case_dir, case_id, server_dsn_env)
+            else:
+                store.connect(create=True)
+        except BaseException:
+            if vault_passphrase is not None:
+                release(case_dir)
+            raise
         case = cls(case_dir, signer, store, case_id)
+        case._vault_hold = vault_passphrase is not None
         case.vault.initialise()
         case._append(
             "case.create",
@@ -127,49 +133,60 @@ class Case:
         case_dir = Path(case_dir)
         if (case_dir / COPY_NOTICE).exists():
             raise CaseError(f"{case_dir} is a read-only copy; open the live case instead")
+        held = False
         if vault_passphrase is not None:
             unlock(case_dir, vault_passphrase)
-        report = verify_case(case_dir, decrypt=vault_decryptor(case_dir))
-        from .server_store import open_store
-        store = open_store(case_dir)
-        store.connect()
-        if hasattr(store, "settings") and report.outcome != FAIL:
-            from geoworkosint_verifier.verify import load_jsonl
-            mirror = load_jsonl(store.jsonl_path, Report(str(case_dir))) or []
-            if [e.get("event_hash") for e in mirror] != store.hashes():
-                store.close()
-                raise CaseError("the database ledger and the shared mirror disagree; run the verifier and investigate")
+            held = True
         try:
-            genesis = store.event(0)
-        except KeyError:
-            store.close()
-            raise CaseError("ledger is empty")
-        case = cls(case_dir, signer, store, genesis["case_id"])
-        state = case._state()
-        if state["custody_state"] == "handed_off" and not _allow_handed_off:
-            store.close()
-            raise CaseError(
-                f"custody of this case was handed off (transfer {state['pending_transfer']}); it is now read-only here. "
-                "If the transfer never arrived, use Case.abort_transfer."
-            )
-        keys = state["keys"]
-        entry = keys.get(signer.key_id)
-        if entry is None or entry["revoked_at"] is not None:
-            store.close()
-            raise PermissionError("this signing key is not an active key of the case")
-        if entry["user_id"] != signer.user_id:
-            store.close()
-            raise PermissionError(f"this key belongs to {entry['user_id']}, not {signer.user_id}")
-        if report.outcome == FAIL:
-            if not allow_damaged:
+            report = verify_case(case_dir, decrypt=vault_decryptor(case_dir))
+            from .server_store import open_store
+            store = open_store(case_dir)
+            store.connect()
+            if hasattr(store, "settings") and report.outcome != FAIL:
+                from geoworkosint_verifier.verify import load_jsonl
+                mirror = load_jsonl(store.jsonl_path, Report(str(case_dir))) or []
+                if [e.get("event_hash") for e in mirror] != store.hashes():
+                    store.close()
+                    raise CaseError("the database ledger and the shared mirror disagree; run the verifier and investigate")
+            try:
+                genesis = store.event(0)
+            except KeyError:
                 store.close()
-                raise CaseIntegrityError(report)
-            fails = [f"{f.code}@{f.seq}" for f in report.findings if f.level == FAIL]
-            case.record_incident("integrity_failure", "Opened despite verification failures: " + ", ".join(fails)[:3900])
-        return case
+                raise CaseError("ledger is empty")
+            case = cls(case_dir, signer, store, genesis["case_id"])
+            state = case._state()
+            if state["custody_state"] == "handed_off" and not _allow_handed_off:
+                store.close()
+                raise CaseError(
+                    f"custody of this case was handed off (transfer {state['pending_transfer']}); it is now read-only here. "
+                    "If the transfer never arrived, use Case.abort_transfer."
+                )
+            keys = state["keys"]
+            entry = keys.get(signer.key_id)
+            if entry is None or entry["revoked_at"] is not None:
+                store.close()
+                raise PermissionError("this signing key is not an active key of the case")
+            if entry["user_id"] != signer.user_id:
+                store.close()
+                raise PermissionError(f"this key belongs to {entry['user_id']}, not {signer.user_id}")
+            if report.outcome == FAIL:
+                if not allow_damaged:
+                    store.close()
+                    raise CaseIntegrityError(report)
+                fails = [f"{f.code}@{f.seq}" for f in report.findings if f.level == FAIL]
+                case.record_incident("integrity_failure", "Opened despite verification failures: " + ", ".join(fails)[:3900])
+            case._vault_hold = held
+            return case
+        except BaseException:
+            if held:
+                release(case_dir)
+            raise
 
     def close(self) -> None:
         self.store.close()
+        if getattr(self, "_vault_hold", False):     # forget the vault's key once no open case needs it
+            self._vault_hold = False
+            release(self.case_dir)
 
     def __enter__(self) -> "Case":
         return self
@@ -218,6 +235,16 @@ class Case:
 
     # ------------------------------------------------------------- writing
 
+    def require(self, etype: str, *, params: dict[str, Any] | None = None, inputs: list[dict[str, str]] | None = None) -> None:
+        """Raise PermissionError if this case's signer may not record ``etype`` (with these params and inputs).
+
+        Operations that write files or copy data before recording what they did call this first, so that a
+        refusal comes before anything has left the case."""
+        why = self._roles().denied({"type": etype, "params": params or {}, "inputs": inputs or [],
+                                    "actor": {"user_id": self.signer.user_id, "key_id": self.signer.key_id}}, self._key_user)
+        if why:
+            raise PermissionError(why)
+
     def _append(self, etype: str, *, params: dict[str, Any] | None = None,
                 inputs: list[dict[str, str]] | None = None, outputs: list[dict[str, str]] | None = None,
                 tool: dict[str, Any] | None = None, justification: str = "",
@@ -225,10 +252,7 @@ class Case:
         signer = self.signer
         event_id = event_id or new_event_id()
         if etype != "case.create":
-            why = self._roles().denied({"type": etype, "params": params or {}, "inputs": inputs or [],
-                                        "actor": {"user_id": signer.user_id, "key_id": signer.key_id}}, self._key_user)
-            if why:
-                raise PermissionError(why)
+            self.require(etype, params=params, inputs=inputs)
 
         def build(seq: int, prev_hash: str, store: LedgerStore) -> dict[str, Any]:
             event: dict[str, Any] = {

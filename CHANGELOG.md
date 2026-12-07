@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.1 (integration review after Phase 9)
+
+The Phase 9 features were tested against each other and against the earlier parts (encrypted vaults through extraction, measurement, redaction, reports, export and the interface; server mode through backup, restore, receipts and the interface; every role against redaction, retention, backup, replicas, custody transfer and key rotation; M6 runs through claims, review, reports and verified bundles). Most combinations worked; six defects were found and fixed, each with a regression test (`tests/test_integration_phase9.py`).
+
+- **Vault key kept after closing.** Closing a case did not forget its vault's key, so an encrypted case stayed readable in the same program (including in the interface after "Close"). Unlocking is now counted per open case; the key is forgotten when the last open case on that folder closes, when an open fails, and after a restore has verified the copy.
+- **Locked encrypted cases in the interface.** Inspecting an encrypted case that was not open showed no claims without saying why, and its report failed with a raw error. The interface now says the case is encrypted and must be opened for work with its passphrase; a wrong vault passphrase is reported as such.
+- **Server-mode backups could not be restored.** The restored folder pointed at the original case's database rows, which had moved on, so it could never be opened. Such a backup now restores as a standalone copy with its own ledger database built from the verified mirror; `server_dsn_env` puts it back into a database that has lost the case, and is refused while the database still holds it. The original is never touched.
+- **Half-done redaction.** An investigator's image or text redaction recorded the redacted copy and then failed when restricting the original (a case lead's step), leaving the original unrestricted. Redaction now checks this before writing anything.
+- **Restricted objects could leave in a whole-case copy.** Anyone allowed to back up, replicate or transfer a case could take restricted objects with them (a backup under their own passphrase, for example). While any object is restricted, these now need a case lead, both when recording and in the standalone verifier.
+- **Refusals came after the files were written.** A refused backup or export left its files on disk, and a refused replica would have uploaded to object-lock storage, where nothing can be deleted, before the refusal. Permission is now checked first (`Case.require`), and anything written is removed if recording still fails.
+
 ## 0.11.0 (Phase 9: hardening, server mode, M6 transport tracks, supply chain)
 
 All nine work packages are built. The exit gate is met except for one part that only the project owner can arrange: an independent security review (the developer's internal review found sixteen points; none is open, nine were fixed and seven accepted with reasons).

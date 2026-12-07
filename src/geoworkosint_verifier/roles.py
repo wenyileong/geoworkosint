@@ -66,6 +66,9 @@ class RoleBook:
             touched = [i.get("sha256") for i in ev.get("inputs") or [] if i.get("sha256") in self.restricted]
             if touched:
                 return f"object {touched[0][:12]}... is restricted to case leads (data protection)"
+        if etype in ("backup.create", "transfer.out") and self.restricted and "case_lead" not in held:
+            # a backup, replica or custody transfer carries every object, restricted ones included
+            return f"{etype} copies the whole case, which holds objects restricted to case leads (data protection)"
         if etype == "config.change" and params.get("key") == "confidence_scale":
             allowed = WORKERS                    # recording the installation's fixed scale is not a choice
             return None if held & allowed else "recording the confidence scale needs an investigator or case lead"

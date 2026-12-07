@@ -979,6 +979,7 @@
   function claimsCard(r) {
     const claims = r.claims || [];
     const kids = [el("h2", { i18n: "cases.claims" }), el("p", { class: "muted small", i18n: "cases.claims_note" })];
+    if (r.vault_locked) kids.push(el("p", { class: "muted", i18n: "error.vault_locked" }));
     if (r.reason_error) kids.push(el("p", { class: "err-text", text: r.reason_error }));
     if (!claims.length) kids.push(el("p", { class: "muted", i18n: "cases.no_claims" }));
     claims.forEach((c) => {

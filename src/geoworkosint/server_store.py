@@ -164,6 +164,31 @@ class PostgresLedgerStore:
             con.run("SELECT pg_advisory_unlock(:k)", k=self._lock_key())
         return event
 
+    def load_from_mirror(self) -> int:
+        """Put this case's mirror into a database that holds nothing for the case (restoring a server-mode
+        case after the database lost it). Refuses if the database still holds any of the case's events."""
+        from .ledger import _mirror_lines
+        lines = _mirror_lines(self.jsonl_path)
+        con = self.con
+        con.run("SELECT pg_advisory_lock(:k)", k=self._lock_key())
+        try:
+            con.run("START TRANSACTION")
+            try:
+                if con.run("SELECT COUNT(*) FROM geowork_events WHERE case_id = :c", c=self.case_id)[0][0]:
+                    raise LedgerError("the database still holds this case; restore it as a standalone copy instead")
+                for seq, body, event in lines:
+                    if event["case_id"] != self.case_id:
+                        raise LedgerError("the mirror belongs to another case")
+                    con.run("INSERT INTO geowork_events (case_id, seq, event_hash, body) VALUES (:c, :s, :h, :b)",
+                            c=self.case_id, s=seq, h=event["event_hash"], b=body)
+                con.run("COMMIT")
+            except BaseException:
+                con.run("ROLLBACK")
+                raise
+        finally:
+            con.run("SELECT pg_advisory_unlock(:k)", k=self._lock_key())
+        return len(lines)
+
     def sync_mirror(self) -> int:
         """Append to the shared mirror every event it lacks (called under the case's lock)."""
         count = self.jsonl_path.read_bytes().count(b"\n") if self.jsonl_path.is_file() else 0

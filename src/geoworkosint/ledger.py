@@ -124,6 +124,18 @@ class LedgerStore:
         self.sync_mirror()
         return event
 
+    def load_from_mirror(self) -> int:
+        """Fill an empty database from the JSON Lines mirror (used when a case is restored from a backup whose
+        primary record was elsewhere). The caller verifies the mirror first; this refuses a non-empty database
+        and checks that each line is its event's canonical form. Returns the number of events."""
+        lines = _mirror_lines(self.jsonl_path)
+        with self._write_lock() as con:
+            if con.execute("SELECT COUNT(*) FROM events").fetchone()[0]:
+                raise LedgerError("the database already holds events")
+            for seq, body, event in lines:
+                con.execute("INSERT INTO events (seq, event_hash, body) VALUES (?, ?, ?)", (seq, event["event_hash"], body))
+        return len(lines)
+
     def _check_mirror_writable(self, next_seq: int) -> None:
         """Refuse to record anything while the mirror is damaged or ahead of the database."""
         count, partial = self._mirror_count()
@@ -159,3 +171,18 @@ class LedgerStore:
                 fh.flush()
                 os.fsync(fh.fileno())
             return len(rows)
+
+
+def _mirror_lines(path: Path) -> list[tuple[int, str, dict[str, Any]]]:
+    """(seq, canonical body, event) for each line of a mirror, refusing lines out of order or not canonical."""
+    out = []
+    data = path.read_bytes() if path.is_file() else b""
+    if data and not data.endswith(b"\n"):
+        raise LedgerError("the mirror ends with a partial line")
+    for i, raw in enumerate(data.split(b"\n")[:-1]):
+        body = raw.decode("utf-8")
+        event = strict_loads(body)
+        if event.get("seq") != i or canonicalize(event).decode("utf-8") != body:
+            raise LedgerError(f"mirror line {i + 1} is out of order or not in canonical form")
+        out.append((i, body, event))
+    return out

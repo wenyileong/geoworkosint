@@ -62,6 +62,7 @@ def backup_case(case: Case, out_path: Path | str, *, passphrase: str | None = No
     out = Path(out_path)
     if out.exists():
         raise BackupError(f"{out} already exists")
+    case.require("backup.create")                  # before anything is copied out of the case
     if (passphrase is None) == (not recipients):
         raise BackupError("give either a passphrase or age recipients")
     header: dict[str, Any] = {"format": FORMAT, "backup_id": "bk_" + uuid.uuid4().hex, "case_id": case.case_id}
@@ -92,9 +93,13 @@ def backup_case(case: Case, out_path: Path | str, *, passphrase: str | None = No
         os.replace(tmp, out)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    ev = case._append("backup.create", params={"backup_id": header["backup_id"], "format": FORMAT, "manifest_sha256": msha,
-                                               "files": len(manifest["files"]), "recipients": "passphrase" if passphrase else "age_recipients"},
-                      justification=justification)
+    try:
+        ev = case._append("backup.create", params={"backup_id": header["backup_id"], "format": FORMAT, "manifest_sha256": msha,
+                                                   "files": len(manifest["files"]), "recipients": "passphrase" if passphrase else "age_recipients"},
+                          justification=justification)
+    except BaseException:
+        out.unlink(missing_ok=True)                # never leave an unrecorded copy of the case behind
+        raise
     return BackupResult(out, header["backup_id"], msha, len(manifest["files"]), ev)
 
 
@@ -123,11 +128,17 @@ def read_header(path: Path | str) -> dict[str, Any]:
 
 
 def restore_case(backup_path: Path | str, dest: Path | str, *, passphrase: str | None = None, identities: list[str] | None = None,
-                 signer=None, vault_passphrase: str | None = None, justification: str = "Restored from backup") -> dict[str, Any]:
+                 signer=None, vault_passphrase: str | None = None, justification: str = "Restored from backup",
+                 server_dsn_env: str | None = None) -> dict[str, Any]:
     """Restore a backup into ``dest`` (which must not exist), check every file and verify the case.
 
     Returns the verification report (and the restore event, when ``signer`` is given). An encrypted vault is
-    checked with its key when ``vault_passphrase`` is given, and for presence only otherwise."""
+    checked with its key when ``vault_passphrase`` is given, and for presence only otherwise.
+
+    A backup of a server-mode case is restored as a standalone copy with its own ledger database, built from
+    the verified mirror, so that it never shares rows with the case it was copied from (``standalone`` in the
+    result). To put it back into a database that has lost the case, give ``server_dsn_env``; that is refused
+    while the database still holds any of the case's events."""
     from geoworkosint_verifier.verify import FAIL, verify_case
     import hashlib
     age = _age()
@@ -181,19 +192,44 @@ def restore_case(backup_path: Path | str, dest: Path | str, *, passphrase: str |
         shutil.rmtree(staging, ignore_errors=True)
     decrypt = None
     if vault_passphrase is not None:
-        from .vault import unlock
+        from .vault import release, unlock
         unlock(dest, vault_passphrase)
-    try:
-        decrypt = vault_decryptor(dest)
-    except VaultLocked:
-        decrypt = None
-    report = verify_case(dest, decrypt=decrypt)
+        try:
+            report = verify_case(dest, decrypt=vault_decryptor(dest))
+        finally:
+            release(dest)                  # the restored case is opened again, with its passphrase, to use it
+    else:
+        try:
+            decrypt = vault_decryptor(dest)
+        except VaultLocked:
+            decrypt = None
+        report = verify_case(dest, decrypt=decrypt)
     result: dict[str, Any] = {"path": str(dest), "backup_id": header["backup_id"], "manifest_sha256": manifest_sha256(manifest),
                               "outcome": report.outcome, "report": report}
     if report.outcome == FAIL:
         raise BackupError("the restored case does not verify: " + "; ".join(f.code for f in report.findings if f.level == FAIL))
+    server_file = dest / "ledger" / "server.json"
+    if server_file.is_file():
+        settings = json.loads(server_file.read_text(encoding="utf-8"))
+        server_file.unlink()
+        try:
+            if server_dsn_env:
+                from .server_store import PostgresLedgerStore
+                store = PostgresLedgerStore.initialise(dest, settings["case_id"], server_dsn_env)
+            else:
+                from .ledger import LedgerStore
+                store = LedgerStore(dest)
+                store.connect(create=True)
+            try:
+                store.load_from_mirror()
+            finally:
+                store.close()
+        except Exception as exc:
+            shutil.rmtree(dest, ignore_errors=True)
+            raise BackupError(f"the server-mode case could not be restored: {exc}") from None
+        result["standalone"] = not server_dsn_env
     if signer is not None:
-        case = Case.open(dest, signer)
+        case = Case.open(dest, signer, vault_passphrase=vault_passphrase)
         try:
             result["event"] = case._append("backup.restore", params={"backup_id": header["backup_id"],
                                                                      "manifest_sha256": result["manifest_sha256"],

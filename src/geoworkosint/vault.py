@@ -30,10 +30,21 @@ CHUNK = 1 << 20
 ENCRYPTION_FILE = "encryption.json"
 ENCRYPTION_FORMAT = "geoworkosint/vault-encryption/v1"
 _UNLOCKED: dict[str, object] = {}      # resolved case folder -> age identity, for this process only
+_HOLDS: dict[str, int] = {}            # resolved case folder -> how many open cases unlocked it
+
+
+def _hold(case_dir: Path | str, ident) -> None:
+    k = str(Path(case_dir).resolve())
+    _UNLOCKED[k] = ident
+    _HOLDS[k] = _HOLDS.get(k, 0) + 1
 
 
 class VaultLocked(Exception):
     """The vault is encrypted and this process has not been given its key."""
+
+
+class WrongPassphrase(ValueError):
+    """The passphrase given for an encrypted vault is not its passphrase."""
 
 
 def _age():
@@ -66,7 +77,7 @@ def setup_encryption(case_dir: Path | str, passphrase: str) -> dict:
     if p.exists():
         raise FileExistsError("this vault already has encryption settings")
     p.write_text(json.dumps(settings, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    _UNLOCKED[str(Path(case_dir).resolve())] = ident
+    _hold(case_dir, ident)
     return settings
 
 
@@ -80,11 +91,11 @@ def unlock(case_dir: Path | str, passphrase: str) -> None:
     try:
         text = age.passphrase.decrypt(base64.b64decode(settings["identity_age_scrypt_b64"]), passphrase).decode("ascii")
     except Exception as exc:
-        raise ValueError("wrong passphrase for this case's vault") from exc
+        raise WrongPassphrase("wrong passphrase for this case's vault") from exc
     ident = age.x25519.Identity.from_str(text.strip())
     if str(ident.to_public()) != settings["recipient"]:
         raise ValueError("the vault key does not match its recipient")
-    _UNLOCKED[str(Path(case_dir).resolve())] = ident
+    _hold(case_dir, ident)
 
 
 def vault_decryptor(case_dir: Path | str):
@@ -98,8 +109,23 @@ def vault_decryptor(case_dir: Path | str):
     return lambda data: _age().decrypt(data, [ident])
 
 
+def release(case_dir: Path | str) -> None:
+    """Undo one ``unlock`` (or ``setup_encryption``): when nothing in this process still holds the vault
+    open, its key is forgotten, so a closed case's objects cannot be read without the passphrase again."""
+    k = str(Path(case_dir).resolve())
+    n = _HOLDS.get(k, 0) - 1
+    if n > 0:
+        _HOLDS[k] = n
+    else:
+        _HOLDS.pop(k, None)
+        _UNLOCKED.pop(k, None)
+
+
 def lock(case_dir: Path | str) -> None:
-    _UNLOCKED.pop(str(Path(case_dir).resolve()), None)
+    """Forget the vault's key at once, whoever holds it open."""
+    k = str(Path(case_dir).resolve())
+    _UNLOCKED.pop(k, None)
+    _HOLDS.pop(k, None)
 
 
 class IntegrityError(Exception):

@@ -804,10 +804,18 @@ def case_inspect(body: dict) -> dict:
                                         "response": r.get("response")} for r in revs]})
         cmap = claims_map(folder)
     except Exception as exc:  # claims are optional; a damaged record still gets its verification report
-        reason_error = f"{type(exc).__name__}: {exc}"
+        from ..vault import VaultLocked
+        reason_error = "vault_locked" if isinstance(exc, VaultLocked) else f"{type(exc).__name__}: {exc}"
+    from ..vault import VaultLocked, vault_decryptor
+    try:
+        vault_decryptor(folder)
+        locked = False
+    except VaultLocked:
+        locked = True
     return {"path": str(folder), "outcome": report.outcome,
             "findings": [{"level": f.level, "code": f.code, "message": f.message, "seq": f.seq} for f in report.findings],
-            "objects": rows, "inventory_error": inv_error, "claims": claims, "claims_map": cmap, "reason_error": reason_error}
+            "objects": rows, "inventory_error": inv_error, "claims": claims, "claims_map": cmap,
+            "reason_error": None if reason_error == "vault_locked" else reason_error, "vault_locked": locked}
 
 
 class _ReadOnlyCase:
@@ -829,8 +837,12 @@ def case_report(body: dict) -> dict:
     events = load_events(folder) if folder.is_dir() else []
     if not events:
         raise ApiError("not_a_case", "the folder holds no case ledger", path=str(folder))
+    from ..vault import VaultLocked
     try:
         r = build(_ReadOnlyCase(folder, events[0]["case_id"]))
+    except VaultLocked:
+        raise ApiError("vault_locked", "this case's files are encrypted: open the case for work with its vault passphrase",
+                       status=409) from None
     except Exception as exc:
         raise ApiError("report_failed", f"the report could not be written: {type(exc).__name__}: {exc}") from None
     return {"markdown": r["markdown"], "html": r["html"], "ledger_head_seq": r["ledger_head_seq"], "relied_on": len(r["relied_on"])}
@@ -912,7 +924,7 @@ class CaseSessions:
     def open(self, body: dict) -> dict:
         from ..case import Case, CaseError
         from ..keys import Signer
-        from ..vault import VaultLocked
+        from ..vault import VaultLocked, WrongPassphrase
         raw = body.get("path")
         if not isinstance(raw, str) or not raw.strip():
             raise ApiError("path_missing", "no folder given")
@@ -939,7 +951,7 @@ class CaseSessions:
                     raise ApiError("case_open_already", "this case is already open in this interface; close it first", status=409)
         try:
             case = Case.open(folder, signer, vault_passphrase=body.get("vault_passphrase") or None)
-        except VaultLocked:
+        except (VaultLocked, WrongPassphrase):
             raise ApiError("vault_passphrase", "this case's vault is encrypted: give its passphrase", status=403) from None
         except (CaseError, ValueError) as exc:
             raise ApiError("case_unopenable", str(exc), status=409) from None

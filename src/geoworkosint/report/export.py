@@ -221,6 +221,11 @@ def export_bundle(case, out_dir, *, profile: str = "standard", objects: list[str
     out = Path(out_dir)
     if out.exists() and any(out.iterdir()):
         raise ExportError("the bundle directory must be new or empty")
+    case.require("object.export")                  # refuse before the report and checkpoint are recorded
+    if include_restricted and "case_lead" not in case.roles_of(case.signer.user_id):
+        from ..dp import restricted
+        if restricted(case.case_dir):
+            raise PermissionError("only a case lead may export objects restricted for data protection")
     rep = record_case_report(case, justification="report for an export bundle")
     case.checkpoint()
     events = load_events(case.case_dir)
@@ -242,6 +247,9 @@ def export_bundle(case, out_dir, *, profile: str = "standard", objects: list[str
     if held_back and not include_restricted:
         chosen -= held_back             # restricted originals (data protection) stay behind; their redacted copies travel
     included = sorted(chosen)
+    exported = [{"sha256": s, "role": "exported"} for s in included]
+    case.require("object.export", inputs=exported)   # e.g. restricted objects asked for by someone not a case lead
+    existed = out.exists()
 
     out.mkdir(parents=True, exist_ok=True)
     files: dict[str, bytes] = {}
@@ -301,10 +309,19 @@ def export_bundle(case, out_dir, *, profile: str = "standard", objects: list[str
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(data)
     (out / "manifest.json").write_bytes(mbytes)
-    ev = case._append("object.export", inputs=[{"sha256": s, "role": "exported"} for s in included],
-                      params={"bundle_format": BUNDLE_FORMAT, "profile": profile, "manifest_sha256": _sha(mbytes),
-                              "ledger_head_seq": events[-1]["seq"], "withheld": len(withheld)},
-                      justification=justification or f"export bundle ({profile})")
+    try:
+        ev = case._append("object.export", inputs=exported,
+                          params={"bundle_format": BUNDLE_FORMAT, "profile": profile, "manifest_sha256": _sha(mbytes),
+                                  "ledger_head_seq": events[-1]["seq"], "withheld": len(withheld)},
+                          justification=justification or f"export bundle ({profile})")
+    except BaseException:
+        import shutil                               # never leave an unrecorded bundle behind
+        if existed:
+            for child in out.iterdir():
+                shutil.rmtree(child) if child.is_dir() else child.unlink()
+        else:
+            shutil.rmtree(out, ignore_errors=True)
+        raise
     return {"path": str(out), "manifest": manifest, "manifest_sha256": _sha(mbytes), "event": ev}
 
 

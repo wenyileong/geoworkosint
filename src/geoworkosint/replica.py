@@ -54,6 +54,7 @@ def replicate(case, bucket: str, *, prefix: str = "geowork", retention_days: int
               justification: str = "Write-once replica in object-lock storage") -> dict[str, Any]:
     """Copy every live vault object and a ledger snapshot to ``bucket`` under COMPLIANCE retention."""
     s3 = _client(client)
+    case.require("backup.create")                  # uploads under object lock cannot be taken back
     if retention_days < 1:
         raise ReplicaError("retention must be at least one day")
     try:

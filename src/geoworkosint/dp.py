@@ -126,9 +126,18 @@ def restrict(case, shas: list[str], justification: str) -> dict:
     return case.change_config("dp_restricted", before or None, sorted(set(before) | set(shas)), justification)
 
 
+def _can_restrict(case, restrict_original: bool) -> None:
+    """Refuse a redaction up front when its last step, restricting the original, is not open to the signer, so
+    that a redacted copy is never recorded beside an original left unrestricted."""
+    if restrict_original and "case_lead" not in case.roles_of(case.signer.user_id):
+        raise PermissionError("restricting the original needs a case lead; ask one to redact, or keep the original "
+                              "unrestricted with restrict_original=False")
+
+
 def redact_image(case, sha256: str, boxes: list[list[int]], justification: str, *, restrict_original: bool = True) -> dict:
     """A redacted copy of an image (boxes filled black, metadata dropped), made in the isolated worker and
     recorded as a derivative (role ``redacted``); the original is then restricted unless told otherwise."""
+    _can_restrict(case, restrict_original)
     from .extract.adapters.library import WORKER
     from .extract.workers import run_isolated
     import sys
@@ -150,6 +159,7 @@ def redact_image(case, sha256: str, boxes: list[list[int]], justification: str, 
 
 def redact_text(case, sha256: str, phrases: list[str], justification: str, *, restrict_original: bool = True) -> dict:
     """A redacted copy of a UTF-8 text object with each phrase replaced by ``[REDACTED]``."""
+    _can_restrict(case, restrict_original)
     if not phrases or any(not isinstance(p, str) or not p for p in phrases):
         raise DPError("give at least one non-empty phrase")
     text = case._verified(sha256, "redact").decode("utf-8")

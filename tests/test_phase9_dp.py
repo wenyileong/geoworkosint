@@ -89,7 +89,7 @@ def test_redaction_as_derivatives_with_restricted_originals(case):
     photo = ci.ingest(tmp / "face.jpg")["outputs"][0]["sha256"]
     note = ci.ingest(tmp / "note.txt")["outputs"][0]["sha256"]
     with pytest.raises(dp.DPError):
-        dp.redact_image(ci, photo, [[10, 10, 5, 20]], "bad box")
+        dp.redact_image(ci, photo, [[10, 10, 5, 20]], "bad box", restrict_original=False)
     ci.close()
     cl = Case.open(c.case_dir, lead)         # restricting is a setting: a case lead redacts and restricts
     r = dp.redact_image(cl, photo, [[0, 0, 20, 30]], "face of a bystander")
