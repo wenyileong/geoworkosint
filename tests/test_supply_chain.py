@@ -88,5 +88,10 @@ def test_nightly_fuzzing_is_scheduled():
     """Covers: T-GOV-008"""
     wf = (ROOT / ".github" / "workflows" / "fuzz.yml").read_text(encoding="utf-8")
     assert "schedule:" in wf and "cron:" in wf and "HYPOTHESIS_PROFILE: nightly" in wf and "tests/fuzz" in wf
+    # the nightly job must install what CI installs, or targets fail on imports rather than on findings
+    import re
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    extras = lambda text: set(re.search(r'pip install -e "\.\[([a-z,]+)\]"', text).group(1).split(","))
+    assert extras(ci) <= extras(wf)
     conf = (ROOT / "tests" / "fuzz" / "conftest.py").read_text(encoding="utf-8")
     assert 'register_profile("nightly"' in conf
