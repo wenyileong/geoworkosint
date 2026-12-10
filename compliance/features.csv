@@ -110,3 +110,7 @@ VAL-01,validation,10,Planned,Blind synthetic trials by independent testers with 
 VAL-02,validation,10,Planned,Validation dossier assembled from the RTM method cards and calibration results
 UI-10,interface,9,Implemented,"Case workspace in the interface: case header with roles and verification, tabs for evidence (adding files), analyses (running a scenario file in the case), claims, people and roles, history, export, backup and restore, and data protection; page dialogs; sortable and filterable tables; recent cases"
 UI-11,interface,9,Implemented,"Desktop behaviour in the program's own window: application menu, the operating system's file and folder dialogs, files dropped on the window added to an open case or opened for measuring, and the window's size and place remembered"
+UI-12,interface,9,Implemented,"Single instance: a second launch hands over to the running program (window brought forward or its page opened) instead of starting a second server"
+UI-13,interface,9,Implemented,"Transfers of custody and measurements on video frames recorded from the interface under the user's key and role"
+UI-14,interface,9,Implemented,"Command palette (Ctrl+K) over pages, recent cases, display switches and the open case's permitted actions"
+UI-15,interface,9,Implemented,"Notices for finished or failed long operations, and a status bar with the open case, the person, roles and time before the case closes for inactivity"

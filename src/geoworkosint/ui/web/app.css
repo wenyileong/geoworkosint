@@ -125,7 +125,7 @@ td.num { text-align: end; font-variant-numeric: tabular-nums; }
 .steps li::before { content: counter(step); flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft);
   color: var(--accent); font-weight: 600; display: grid; place-items: center; font-size: 12px; }
 .progress { width: 260px; height: 10px; accent-color: var(--accent); }
-.toast { position: fixed; inset-inline-end: 20px; bottom: 20px; background: var(--text); color: var(--bg); padding: 10px 16px;
+.toast { position: fixed; inset-inline-end: 20px; bottom: 44px; background: var(--text); color: var(--bg); padding: 10px 16px;
   border-radius: 8px; max-width: 440px; box-shadow: 0 6px 24px rgba(0,0,0,.18); z-index: 20; white-space: pre-line; }
 .empty { padding: 28px; text-align: center; color: var(--muted); }
 .prose { max-width: 880px; line-height: 1.6; font-size: 14px; }
@@ -266,3 +266,39 @@ dialog.modal h2 { font-size: 16px; }
 /* adding evidence */
 .ingest-progress { display: flex; align-items: center; gap: 10px; margin: 6px 0 12px; }
 .ingest-progress progress { width: 260px; accent-color: var(--accent); }
+
+/* command palette (0.13) */
+.palette-btn kbd { font: 11px/1 var(--mono, monospace); padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); margin-left: 4px; }
+dialog.palette { width: min(640px, 92vw); padding: 10px; margin-top: 12vh; }
+dialog.palette .input { font-size: 15px; }
+.palette-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 52vh; overflow-y: auto; }
+.palette-item { display: grid; grid-template-columns: 1fr; padding: 6px 10px; border-radius: 6px; cursor: pointer; min-height: 24px; }
+.palette-item[aria-selected="true"] { background: var(--accent-soft, rgba(99, 102, 241, .14)); outline: 1px solid var(--accent, #4f46e5); }
+.palette-group { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 4px 0 2px; }
+.palette-label { color: var(--text); }
+.palette-hint { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-empty { padding: 8px 10px; }
+.palette-keys { margin: 8px 2px 0; }
+
+/* status bar and notices (0.13) */
+.statusbar { position: fixed; inset-inline: 0; bottom: 0; height: 30px; display: flex; align-items: center; gap: 16px; padding: 0 14px;
+  background: var(--surface); border-top: 1px solid var(--line); font-size: 12.5px; z-index: 20; }
+.statusbar .sb-left { flex: 1 1 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.statusbar .sb-mid { flex: 1 1 30%; display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; }
+.statusbar .sb-right { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.statusbar .sb-case { font-weight: 600; }
+.statusbar .sb-warn { color: var(--warning); font-weight: 600; }
+.statusbar .btn-small { padding: 2px 8px; min-height: 24px; }
+body { padding-bottom: 30px; }
+.spinner { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+.toast { display: flex; align-items: center; gap: 10px; max-width: min(560px, 90vw); }
+.toast[hidden] { display: none; }
+.toast-error { background: var(--error); color: var(--bg); }
+.toast-warn { background: var(--warning); color: var(--bg); }
+.toast-ok { background: var(--ok); color: var(--bg); }
+.toast .toast-close { color: inherit; background: transparent; border: 0; font-size: 18px; line-height: 1; min-width: 24px; min-height: 24px; cursor: pointer; }
+.toast .toast-action { background: rgba(255, 255, 255, .18); color: inherit; border: 1px solid rgba(255, 255, 255, .5); }
+.notice-list { list-style: none; padding: 0; margin: 8px 0; max-height: 50vh; overflow-y: auto; }
+.notice-list li { padding: 6px 0; border-bottom: 1px solid var(--line); }

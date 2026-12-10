@@ -55,6 +55,7 @@
     const res = await fetch("api/" + path, opts);
     let data = null;
     try { data = await res.json(); } catch (e) { data = null; }
+    if (res.ok && S.work && path.startsWith("session/") && body && body.session === S.work.session) { S.work.touched = Date.now(); S.work.warned = false; }
     if (!res.ok) {
       const err = new Error((data && data.message) || res.statusText);
       err.code = data && data.error; err.params = (data && data.params) || {};
@@ -66,12 +67,95 @@
     const key = "error." + (e.code || "internal");
     return has(key) ? t(key, e.params) : (e.message || String(e));
   }
+  // ------------------------------------------------------------------ notices and status bar (0.13)
+  // A notice shows the latest message; errors and warnings stay until dismissed, others go after six seconds.
+  // Every notice of this session (the last 30) can be read again from the status bar.
+  const NOTICES = [];
   let toastTimer = null;
-  function toast(msg) {
-    const n = document.getElementById("toast"); n.textContent = msg; n.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { n.hidden = true; }, 6000);
+  function toast(msg, kind, action) {
+    kind = kind || "info";
+    NOTICES.unshift({ msg, kind, at: new Date() }); NOTICES.length = Math.min(NOTICES.length, 30);
+    const n = document.getElementById("toast");
+    n.className = "toast toast-" + kind;
+    n.setAttribute("aria-live", kind === "error" ? "assertive" : "polite");
+    n.replaceChildren(el("span", { class: "toast-text", text: msg }));
+    if (action) n.append(el("button", { class: "btn btn-small toast-action", type: "button", text: action.label, onclick: () => { n.hidden = true; action.run(); } }));
+    const sticky = kind === "error" || kind === "warn";
+    if (sticky) n.append(el("button", { class: "icon-btn toast-close", type: "button", "aria-label": t("notice.dismiss"), text: "\u00d7", onclick: () => { n.hidden = true; } }));
+    n.hidden = false;
+    clearTimeout(toastTimer);
+    if (!sticky) toastTimer = setTimeout(() => { n.hidden = true; }, 6000);
+    drawStatus();
   }
-  function fail(e) { toast(errorText(e)); }
+  function fail(e) { toast(errorText(e), "error"); }
+  // Long operations show in the status bar while they run and leave a notice when they end.
+  const BUSY = new Map();
+  let busySeq = 0;
+  function busy(label) {
+    const id = ++busySeq;
+    BUSY.set(id, label); drawStatus();
+    return {
+      update(text) { BUSY.set(id, text); drawStatus(); },
+      end(msg, kind) { BUSY.delete(id); drawStatus(); if (msg) toast(msg, kind || "ok"); },
+    };
+  }
+  function idleLeft() { const W = S.work; return W && W.idle_limit_s ? W.idle_limit_s - (Date.now() - W.touched) / 1000 : Infinity; }
+  function warnAt() { return Math.min(300, (S.work && S.work.idle_limit_s ? S.work.idle_limit_s : 3600) / 5); }
+  async function keepOpen() {
+    if (!S.work) return;
+    try { await api("POST", "session/state", { session: S.work.session }); toast(t("status.kept_open"), "ok"); } catch (e) { idleClosed(e); }
+  }
+  function idleClosed(e) {
+    if (e && e.code && e.code !== "session_unknown") { fail(e); return; }
+    if (S.work) api("POST", "session/close", { session: S.work.session }).catch(() => null);   // the server agrees, or already has
+    S.work = null;
+    toast(t("status.closed_idle"), "warn");
+    if (S.page === "cases") render(); else drawStatus();
+  }
+  let SB = null;
+  function drawStatus() {
+    const bar = document.getElementById("statusbar");
+    if (!bar) return;
+    if (!SB) {                     // built once; later only texts change, so focus on its buttons is kept
+      SB = { who: el("span", { class: "sb-who" }), work: el("span", { class: "sb-work" }), clock: el("span", { class: "sb-clock" }),
+        keep: el("button", { class: "btn btn-ghost btn-small", type: "button", i18n: "status.keep_open", hidden: true, onclick: keepOpen }),
+        log: el("button", { class: "btn btn-ghost btn-small", type: "button", onclick: showNotices }) };
+      bar.replaceChildren(el("div", { class: "sb-left" }, [SB.who]), el("div", { class: "sb-mid", role: "status", "aria-live": "polite" }, [SB.work]),
+        el("div", { class: "sb-right" }, [SB.clock, SB.keep, SB.log]));
+    }
+    const W = S.work;
+    SB.who.replaceChildren(...(W ? [el("span", { class: "sb-case", text: W.title || W.path }), el("span", { class: "muted", text: " \u00b7 " + W.user + " \u00b7 " }),
+      el("span", { class: "muted", text: W.roles.map((x) => t("role." + x)).join(", ") })] : [el("span", { class: "muted", text: t("status.no_case") })]));
+    const jobs = Array.from(BUSY.values());
+    SB.work.replaceChildren(...(jobs.length ? [el("span", { class: "spinner", "aria-hidden": "true" }),
+      el("span", { text: jobs[jobs.length - 1] + (jobs.length > 1 ? " " + t("status.more", { n: jobs.length - 1 }) : "") })] : []));
+    const left = idleLeft();
+    SB.clock.hidden = !W; SB.keep.hidden = !W || left > warnAt();
+    if (W) {
+      SB.clock.className = "sb-clock " + (left <= warnAt() ? "sb-warn" : "muted");
+      SB.clock.textContent = left < 60 ? t("status.closes_soon") : t("status.closes_in", { min: Math.ceil(left / 60) });
+    }
+    SB.log.textContent = t("status.notices", { n: NOTICES.length });
+  }
+  function showNotices() {
+    const fmt = (d) => d.toLocaleTimeString(S.locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const list = NOTICES.length ? el("ul", { class: "notice-list" }, NOTICES.map((x) => el("li", { class: "notice-" + x.kind }, [
+      el("span", { class: "muted small mono", text: fmt(x.at) + "  " }), el("span", { class: "chip " + ({ error: "fail", warn: "warn", ok: "ok" }[x.kind] || "neutral"), text: t("notice." + x.kind) }),
+      el("span", { text: " " + x.msg })]))) : el("p", { class: "muted", i18n: "status.no_notices" });
+    const d = el("dialog", { class: "modal", "aria-labelledby": "notices-title" }, [el("h2", { id: "notices-title", i18n: "status.notices_title" }), list,
+      el("div", { class: "btn-row" }, [el("button", { class: "btn", type: "button", i18n: "dlg.close", onclick: () => { d.close(); d.remove(); } })])]);
+    d.addEventListener("cancel", () => d.remove());
+    document.body.append(d); d.showModal();
+  }
+  setInterval(() => {               // the idle clock: warn once before the case closes, and say when it has
+    const W = S.work;
+    if (W && W.idle_limit_s) {
+      const left = idleLeft();
+      if (left <= 0) idleClosed();
+      else if (left <= warnAt() && !W.warned) { W.warned = true; toast(t("status.closing_warning", { min: Math.max(1, Math.ceil(left / 60)) }), "warn", { label: t("status.keep_open"), run: keepOpen }); }
+    }
+    drawStatus();
+  }, 1000);
   function guide(id) {
     const plain = S.mode !== "technical";
     return el("details", { class: "guide" + (plain ? " plain" : ""), open: plain ? true : null }, [
@@ -435,18 +519,26 @@
     if (S.calib) drawCalibration(result);
     if (S.job) { go.disabled = true; prog.hidden = false; poll(prog, go, result); }
   }
+  let calibJob = null;
   async function poll(prog, go, result) {
     const id = S.job;
+    if (!calibJob) calibJob = busy(t("busy.calibration"));
     while (S.job === id) {
       let j;
-      try { j = await api("GET", "jobs/" + id); } catch (e) { fail(e); S.job = null; break; }
+      try { j = await api("GET", "jobs/" + id); } catch (e) { fail(e); S.job = null; if (calibJob) { calibJob.end(); calibJob = null; } break; }
       prog.querySelector("progress").value = j.total ? j.done / j.total : 0;
       prog.querySelector("span").textContent = t("cal.progress", { done: j.done, total: j.total || "?" });
+      if (calibJob) calibJob.update(t("busy.calibration") + " " + t("cal.progress", { done: j.done, total: j.total || "?" }));
       if (j.state !== "running") {
         S.job = null; go.disabled = false; prog.hidden = true;
-        if (j.state === "finished") { S.calib = j.result; if (S.page === "calibration") drawCalibration(result); }
-        else if (j.state === "cancelled") toast(t("cal.cancelled"));
-        else toast(t("cal.failed", { error: j.error || "" }));
+        const ended = calibJob; calibJob = null;
+        if (j.state === "finished") {
+          S.calib = j.result; if (S.page === "calibration") drawCalibration(result);
+          ended.end(S.page === "calibration" ? t("cal.finished", { runs: j.done }) : null);
+          if (S.page !== "calibration") toast(t("cal.finished", { runs: j.done }), "ok", { label: t("cal.show"), run: () => { location.hash = "#/calibration"; } });
+        }
+        else if (j.state === "cancelled") ended.end(t("cal.cancelled"), "info");
+        else ended.end(t("cal.failed", { error: j.error || "" }), "error");
         break;
       }
       await new Promise((r) => setTimeout(r, 400));
@@ -684,13 +776,13 @@
         download("measurements_" + info.sha256.slice(0, 12) + "_f" + M.frame + ".json", JSON.stringify(doc, null, 1), "application/json");
       } catch (e) { fail(e); }
     });
-    const rec = S.work && info.frames === 1 && S.work.allowed.includes("measure") ? el("button", { class: "btn", type: "button", i18n: "media.record_open", disabled: M.items.length ? null : "" }) : null;
+    const rec = S.work && S.work.allowed.includes("measure") ? el("button", { class: "btn", type: "button", i18n: info.frames > 1 ? "media.record_frame" : "media.record_open", disabled: M.items.length ? null : "" }) : null;
     if (rec) rec.addEventListener("click", async () => {
       const why = await reason("media.record_open"); if (why === null) return;
       try {
         const lens = M.items.some((it) => it.tool === "column_bearing" || it.tool === "skyline_point") ? lensBody() : null;
-        const r = await api("POST", "session/measurements", { session: S.work.session, id: info.id, lens, items: M.items, justification: why });
-        toast(t("media.recorded", { n: r.count, seq: r.seq }));
+        const r = await api("POST", "session/measurements", { session: S.work.session, id: info.id, frame: M.frame, lens, items: M.items, justification: why });
+        toast(info.frames > 1 ? t(r.frame_recorded ? "media.recorded_frame_new" : "media.recorded_frame", { n: r.count, seq: r.seq, frame: r.frame }) : t("media.recorded", { n: r.count, seq: r.seq }));
       } catch (e) { fail(e); }
     });
     const clear = el("button", { class: "btn btn-ghost", type: "button", i18n: "media.clear", onclick: () => { M.items = []; M.obs = []; M.pending = []; drawMedia(out); } });
@@ -943,7 +1035,7 @@
         const cells = columns.map((c) => { const v = c.render ? c.render(r) : null;
           return el("td", { class: c.num ? "num" : (c.cls || null) }, v ? [v] : [text(c, r)]); });
         if (opts.select) {
-          const id = opts.select(r), box = el("input", { type: "checkbox", "aria-label": t("table.choose"), checked: chosen.has(id) ? "" : null });
+          const id = opts.select(r), box = el("input", { type: "checkbox", "aria-label": t("table.choose"), checked: chosen.has(id) ? "" : null, disabled: id === null ? "" : null });
           box.addEventListener("change", () => { if (box.checked) chosen.add(id); else chosen.delete(id); });
           cells.unshift(el("td", {}, [box]));
         }
@@ -983,8 +1075,123 @@
     if (["overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods"].includes(name)) { location.hash = "#/" + name; return; }
     if (name === "open_case") { location.hash = "#/cases"; setTimeout(() => { const b = document.querySelector('[data-action="browse-case"]') || document.querySelector('input[aria-label="' + t("cases.path") + '"]'); if (b) (b.click ? b.click() : b.focus()); }, 50); return; }
     if (name === "theme") { const s = document.getElementById("theme-select"); s.value = s.value === "dark" ? "light" : "dark"; s.dispatchEvent(new Event("change")); return; }
-    if (name === "technical") { const s = document.getElementById("mode-select"); s.value = s.value === "technical" ? "plain" : "technical"; s.dispatchEvent(new Event("change")); }
+    if (name === "technical") { const s = document.getElementById("mode-select"); s.value = s.value === "technical" ? "plain" : "technical"; s.dispatchEvent(new Event("change")); return; }
+    if (name === "palette") openPalette();
   } };
+
+  // ------------------------------------------------------------------ command palette (Ctrl+K)
+  // One box over pages, recent cases, display switches and the open case's sections and actions. Case actions
+  // are offered only where the signed-in person's roles allow them, and run by pressing the same button on
+  // the page that a mouse user would press, so there is one code path and the server checks roles as always.
+  const PAGE_NAMES = ["overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods"];
+  const CASE_ACTIONS = [            // [allowed action, section, label, what to press or focus on the page]
+    ["note", "summary", "palette.note", { focus: () => 'textarea[aria-label="' + t("work.note_text") + '"]' }],
+    ["checkpoint", "summary", "work.checkpoint", { press: "work.checkpoint" }],
+    ["ingest", "evidence", "palette.add_evidence", { press: () => (NATIVE ? "evidence.add_files" : null), focus: () => 'textarea[aria-label="' + t("evidence.path") + '"]' }],
+    ["analyse", "analyses", "analyses.run", { focus: () => 'select[aria-label="' + t("analyses.scenario") + '"]' }],
+    ["claim", "claims", "work.claim_add", { focus: () => 'textarea[aria-label="' + t("work.statement") + '"]' }],
+    ["manage_people", "people", "people.add", { press: "people.add" }],
+    ["export", "export", "work.export_title", { focus: () => 'input[aria-label="' + t("work.export_folder") + '"]' }],
+    ["backup", "export", "backup.make", { press: "backup.make" }],
+    ["report", "export", "report.record", { press: "report.record" }],
+    ["transfer", "export", "transfer.case_title", { press: "transfer.case_go" }],
+  ];
+  function paletteItems() {
+    const items = PAGE_NAMES.map((p) => ({ group: t("palette.go"), label: t("nav." + p), run: () => { location.hash = "#/" + p; } }));
+    for (const c of recentCases()) items.push({ group: t("palette.recent"), label: c.title || c.path, hint: c.path, run: () => openRecent(c.path) });
+    const W = S.work;
+    if (W && S.caseResult && S.caseResult.path === W.path) {
+      const where = W.title || W.path;
+      for (const tb of CASE_TABS.filter((x) => x !== "dp" || W.allowed.includes("data_protection")))
+        items.push({ group: where, label: t("palette.section", { section: t("tab." + tb) }), run: () => caseSection(tb) });
+      for (const [a, tb, key, how] of CASE_ACTIONS)
+        if (W.allowed.includes(a)) items.push({ group: where, label: t(key), run: () => caseSection(tb, how) });
+      items.push({ group: where, label: t("palette.close_case"), run: () => caseSection(S.caseTab, { press: "work.close" }) });
+    }
+    items.push({ group: t("palette.display"), label: t("palette.theme"), run: () => window.GeoWork.command("theme") },
+      { group: t("palette.display"), label: t("palette.wording"), run: () => window.GeoWork.command("technical") });
+    for (const l of S.locales || []) if (l.tag !== S.locale)
+      items.push({ group: t("palette.display"), label: t("palette.language", { name: l.native_name || l.name || l.tag }), run: () => { const s = document.getElementById("locale-select"); s.value = l.tag; s.dispatchEvent(new Event("change")); } });
+    items.push({ group: t("palette.program"), label: t("top.quit"), run: () => document.getElementById("quit-btn").click() });
+    return items;
+  }
+  function openRecent(path) {
+    S.casePath = path; S.autoInspect = true;
+    if (S.page === "cases") render(); else location.hash = "#/cases";
+  }
+  // Show a section of the open case, then press a button or focus a field in it.
+  function caseSection(tab, how) {
+    S.caseTab = tab;
+    if (S.page === "cases") render(); else location.hash = "#/cases";
+    if (!how) return;
+    let tries = 0;
+    const step = () => {                                   // the section draws asynchronously after a route change
+      const main = document.getElementById("main");
+      const press = typeof how.press === "function" ? how.press() : how.press;
+      const btn = press ? main.querySelector('[data-i18n="' + press + '"]') : null;
+      const fld = !btn && how.focus ? main.querySelector(how.focus()) : null;
+      if (btn) { btn.click(); return; }
+      if (fld) { fld.focus(); return; }
+      if (++tries < 20) setTimeout(step, 50);
+    };
+    setTimeout(step, 0);
+  }
+  function paletteMatch(items, query) {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return items.filter((x) => { const hay = (x.label + " " + x.group + " " + (x.hint || "")).toLowerCase(); return words.every((w) => hay.includes(w)); });
+  }
+  function openPalette() {
+    if (document.querySelector("dialog.palette")) return;
+    const back = document.activeElement;
+    const all = paletteItems();
+    const input = el("input", { type: "text", class: "input wide", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-list",
+      "aria-autocomplete": "list", "aria-label": t("palette.label"), placeholder: t("palette.placeholder"), autocomplete: "off", spellcheck: "false" });
+    const list = el("ul", { id: "palette-list", role: "listbox", class: "palette-list", "aria-label": t("palette.label") });
+    const count = el("p", { class: "sr-only", "aria-live": "polite" });
+    const d = el("dialog", { class: "modal palette", "aria-label": t("palette.label") }, [input, list, count,
+      el("p", { class: "muted small palette-keys", text: t("palette.keys") })]);
+    let shown = [], at = 0;
+    const done = (item) => { d.close(); d.remove(); if (item) item.run(); else if (back && back.focus) back.focus(); };
+    const mark = () => {
+      Array.from(list.children).forEach((li, i) => li.setAttribute("aria-selected", i === at ? "true" : "false"));
+      const cur = list.children[at];
+      if (cur) { input.setAttribute("aria-activedescendant", cur.id); cur.scrollIntoView({ block: "nearest" }); } else input.removeAttribute("aria-activedescendant");
+    };
+    const draw = () => {
+      shown = paletteMatch(all, input.value).slice(0, 60); at = 0;
+      let last = null;
+      list.replaceChildren(...shown.map((x, i) => {
+        const li = el("li", { id: "palette-" + i, role: "option", class: "palette-item" }, [
+          x.group !== last ? el("span", { class: "palette-group", text: x.group }) : null,
+          el("span", { class: "palette-label", text: x.label }), x.hint ? el("span", { class: "palette-hint mono", text: x.hint }) : null]);
+        last = x.group;
+        li.addEventListener("mousedown", (e) => e.preventDefault());
+        li.addEventListener("click", () => done(x));
+        li.addEventListener("mousemove", () => { if (at !== i) { at = i; mark(); } });
+        return li;
+      }));
+      if (!shown.length) list.append(el("li", { class: "palette-empty muted", role: "presentation", text: t("palette.none") }));
+      count.textContent = t("palette.count", { n: shown.length });
+      mark();
+    };
+    input.addEventListener("input", draw);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); if (shown.length) { at = (at + 1) % shown.length; mark(); } }
+      else if (e.key === "ArrowUp") { e.preventDefault(); if (shown.length) { at = (at - 1 + shown.length) % shown.length; mark(); } }
+      else if (e.key === "Home" && e.ctrlKey) { e.preventDefault(); at = 0; mark(); }
+      else if (e.key === "End" && e.ctrlKey) { e.preventDefault(); at = Math.max(0, shown.length - 1); mark(); }
+      else if (e.key === "Enter") { e.preventDefault(); if (shown[at]) done(shown[at]); }
+    });
+    d.addEventListener("cancel", (e) => { e.preventDefault(); done(null); });           // Escape
+    d.addEventListener("click", (e) => { if (e.target === d) done(null); });             // a click outside the box
+    document.body.append(d);
+    d.showModal();
+    draw();
+    input.focus();
+  }
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
+  });
 
   // ------------------------------------------------------------------ recent cases
   function recentCases() { try { return JSON.parse(recall("recent") || "[]"); } catch (e) { return []; } }
@@ -1037,12 +1244,13 @@
       if (S.work && S.caseResult && S.work.allowed.includes("ingest")) { S.caseTab = "evidence"; drawWorkspace(ws, recentBox); await ingestPaths(paths, ws, recentBox); }
       else if (paths.length === 1) check(paths[0]);
     };
-    if (S.caseResult) drawWorkspace(ws, recentBox);
+    if (S.autoInspect) { S.autoInspect = false; check(S.casePath); }
+    else if (S.caseResult) drawWorkspace(ws, recentBox);
   }
   async function closeWork() {
     if (!S.work) return;
     try { await api("POST", "session/close", { session: S.work.session }); } catch (e) { /* already closed */ }
-    S.work = null;
+    S.work = null; drawStatus();
   }
   async function signIn(ws, recentBox) {
     const r = S.caseResult, prev = recentCases().find((x) => x.path === r.path) || {};
@@ -1057,29 +1265,55 @@
     const key = v.kid.trim() ? { keyring_id: v.kid.trim(), passphrase: v.pass } : { file: v.file.trim(), user_id: v.user.trim(), passphrase: v.pass };
     try {
       const o = await api("POST", "session/open", { path: r.path, key, vault_passphrase: v.vpass });
-      S.work = { session: o.session, user: o.user_id, roles: o.roles, allowed: o.allowed, path: o.path, title: o.title };
+      S.work = { session: o.session, user: o.user_id, roles: o.roles, allowed: o.allowed, path: o.path, title: o.title, idle_limit_s: o.idle_limit_s, touched: Date.now() };
       remember(o.path, { title: o.title, user: o.user_id, key_file: v.kid.trim() ? "" : v.file.trim(), keyring_id: v.kid.trim() });
       const st = await api("POST", "session/state", { session: o.session });
-      S.caseResult = st.state; drawWorkspace(ws, recentBox);
+      S.caseResult = st.state; drawWorkspace(ws, recentBox); drawStatus();
     } catch (e) { fail(e); }
   }
   // Record an action in the open case; the server checks the person's roles and returns the case's new state.
+  const LONG_ACTIONS = ["export", "backup", "report", "analyse", "transfer.objects", "dp.apply_retention"];
   async function act(action, body, ws, recentBox, quiet) {
+    const job = LONG_ACTIONS.includes(action) ? busy(t("busy." + action)) : null;
     try {
       const r = await api("POST", "session/" + action, Object.assign({ session: S.work.session }, body));
       Object.assign(S.work, { roles: r.roles, allowed: r.allowed });
       S.caseResult = r.state; drawWorkspace(ws, recentBox);
-      if (!quiet) toast(t("work.done"));
+      if (job) job.end(quiet ? null : t("work.done"));
+      else if (!quiet) toast(t("work.done"), "ok");
       return r.result;
     } catch (e) {
-      if (e.code === "session_unknown") { S.work = null; drawWorkspace(ws, recentBox); }
+      if (job) job.end();
+      if (e.code === "session_unknown") { S.work = null; drawWorkspace(ws, recentBox); drawStatus(); }
       fail(e); return null;
     }
+  }
+  // Hand the whole case over (it then lives in the new folder and closes here) or copy it.
+  async function handOver(v, W, doAct) {
+    const job = busy(t("busy.transfer.case"));
+    try {
+      const r = await api("POST", "session/transfer.case", { session: W.session, dest: v.dest.trim(), mode: v.mode, justification: v.why });
+      job.end();
+      if (r.closed) {
+        const old = recentCases().find((x) => x.path === W.path) || {};
+        forget(W.path);
+        remember(r.result.dest, { title: old.title || W.title, user: old.user, key_file: old.key_file, keyring_id: old.keyring_id });
+        S.work = null; S.caseResult = null; S.casePath = r.result.dest;
+        toast(t("transfer.handed", { path: r.result.dest }), "ok");
+        render();
+      } else {
+        Object.assign(S.work, { roles: r.roles, allowed: r.allowed }); S.caseResult = r.state;
+        toast(t("transfer.copied", { path: r.result.dest }), "ok");
+        render();
+      }
+    } catch (e) { job.end(); fail(e); }
   }
   async function ingestPaths(paths, ws, recentBox) {
     const bar = document.querySelector(".ingest-progress");
     let done = 0, added = 0;
+    const job = busy(t("evidence.adding", { n: 1, total: paths.length }));
     for (const p of paths) {
+      job.update(t("evidence.adding", { n: done + 1, total: paths.length }));
       if (bar) { bar.hidden = false; bar.querySelector("progress").value = done / paths.length; bar.querySelector("span").textContent = t("evidence.adding", { n: done + 1, total: paths.length }); }
       try {
         const r = await api("POST", "session/ingest", { session: S.work.session, paths: [p] });
@@ -1088,7 +1322,7 @@
       done += 1;
     }
     S.caseTab = "evidence"; drawWorkspace(ws, recentBox);
-    toast(t("evidence.added", { n: added }));
+    job.end(t("evidence.added", { n: added }));
   }
   function restoreDialog(check) {
     dialog({ title: t("restore.title"), note: t("restore.note"), confirm: "restore.go", fields: [
@@ -1097,11 +1331,12 @@
       { name: "pass", label: "restore.passphrase", type: "password", required: true },
       { name: "vpass", label: "work.vault_passphrase", type: "password", note: "work.vault_note" }] }).then(async (v) => {
       if (!v) return;
+      const job = busy(t("busy.restore"));
       try {
         const r = await api("POST", "cases/restore", { backup: v.backup, dest: v.dest, passphrase: v.pass, vault_passphrase: v.vpass });
-        toast(t("restore.done", { outcome: t("outcome." + String(r.outcome).toLowerCase()) }));
+        job.end(t("restore.done", { outcome: t("outcome." + String(r.outcome).toLowerCase()) }));
         check(r.path);
-      } catch (e) { fail(e); }
+      } catch (e) { job.end(); fail(e); }
     });
   }
   function roleChips(roles) { return el("span", { class: "chips" }, roles.map((x) => el("span", { class: "chip neutral", text: t("role." + x) }))); }
@@ -1142,7 +1377,22 @@
       export: panelExport, dp: panelDP })[S.caseTab](panel, r, W, can, doAct, redraw, ws, recentBox);
     ws.replaceChildren(head, bar, panel);
   }
-  function panelSummary(panel, r) {
+  function panelSummary(panel, r, W, can, doAct) {
+    if (can("note") || can("checkpoint")) {     // notes and checkpoints, as before 0.12
+      const txt = el("textarea", { class: "input wide", rows: "2", "aria-label": t("work.note_text") });
+      const row = [];
+      if (can("note")) row.push(el("button", { class: "btn", type: "button", i18n: "work.note_add", onclick: async () => {
+        if (!txt.value.trim()) { txt.focus(); toast(t("dlg.required", { field: t("work.note_text") })); return; }
+        const res = await doAct("note", { text: txt.value }, true);
+        if (res) toast(t("work.note_added", { seq: res.seq }));
+      } }));
+      if (can("checkpoint")) row.push(el("button", { class: "btn btn-ghost", type: "button", i18n: "work.checkpoint", onclick: async () => {
+        const res = await doAct("checkpoint", {}, true);
+        if (res) toast(t("work.checkpoint_made", { seq: res.seq }));
+      } }));
+      panel.append(el("div", { class: "card" }, [el("h2", { i18n: "work.note_title" }), can("note") ? field("work.note_text", txt) : null,
+        el("div", { class: "btn-row" }, row)]), el("div", { class: "spacer" }));
+    }
     panel.append(el("div", { class: "card" }, [el("h2", { i18n: "cases.verification" }),
       r.findings.length ? el("ul", { class: "issues" }, r.findings.map((f) => el("li", {}, [el("span", { class: "lvl " + f.level.toLowerCase(), text: f.level }),
         el("span", { text: (f.seq !== null ? "#" + f.seq + "  " : "") + f.code + ": " + f.message })]))) : el("p", { class: "ok-text", i18n: "cases.no_findings" })]),
@@ -1160,13 +1410,40 @@
       }
     }
     const prog = el("div", { class: "ingest-progress", hidden: true }, [el("progress", { max: "1", value: "0" }), el("span", { class: "small muted" })]);
+    const canSend = can("transfer");
+    const evidenceTable = dataTable([{ key: "col.names", get: (o) => o.names || "", cls: "break" }, { key: "col.sha256", cls: "mono", get: (o) => o.sha256.slice(0, 16), sortValue: (o) => o.sha256 },
+      { key: "col.roles", id: "roles" }, { key: "col.methods", id: "methods" }, { key: "col.status", id: "status" }, { key: "col.integrity", id: "integrity" },
+      { key: "col.derivations", num: true, id: "derivations", sortValue: (o) => Number(o.derivations) }, { key: "col.last_use", id: "last_use_utc" }], r.objects,
+      canSend ? { select: (o) => (o.status === "live" ? o.sha256 : null) } : {});
+    const sendBtn = canSend ? el("button", { class: "btn btn-ghost", type: "button", i18n: "transfer.send_chosen" }) : null;
+    if (sendBtn) tools.push(sendBtn);
     panel.append(el("div", { class: "card" }, [el("h2", { i18n: "tab.evidence" }),
       can("ingest") ? el("p", { class: "muted small", i18n: NATIVE ? "evidence.note_native" : "evidence.note_browser" }) : el("p", { class: "muted small", i18n: W ? "evidence.no_role" : "evidence.open_to_add" }),
       tools.length ? el("div", { class: "controls" }, tools) : null, prog,
       r.inventory_error ? el("p", { class: "err-text", text: r.inventory_error }) : null,
-      dataTable([{ key: "col.names", get: (o) => o.names || "", cls: "break" }, { key: "col.sha256", cls: "mono", get: (o) => o.sha256.slice(0, 16), sortValue: (o) => o.sha256 },
-        { key: "col.roles", id: "roles" }, { key: "col.methods", id: "methods" }, { key: "col.status", id: "status" }, { key: "col.integrity", id: "integrity" },
-        { key: "col.derivations", num: true, id: "derivations", sortValue: (o) => Number(o.derivations) }, { key: "col.last_use", id: "last_use_utc" }], r.objects)]));
+      evidenceTable]));
+    if (sendBtn) sendBtn.addEventListener("click", () => sendObjects(evidenceTable.chosen(), W, can, doAct));
+  }
+  // Send chosen objects to another case. The other case is opened with the person's key for this transfer only.
+  async function sendObjects(shas, W, can, doAct) {
+    if (!shas.length) { toast(t("transfer.choose_first")); return; }
+    const prev = recentCases().find((x) => x.path === W.path) || {};
+    const fields = [
+      { name: "dest", label: "transfer.dest_case", required: true, browse: "folder", note: "transfer.dest_case_note" },
+      { name: "file", label: "work.key_file", value: prev.key_file || "", browse: "open", note: "work.key_or_store" },
+      { name: "user", label: "work.user_id", value: W.user },
+      { name: "kid", label: "work.keyring_id", value: prev.keyring_id || "" },
+      { name: "pass", label: "work.passphrase", type: "password" },
+      { name: "vpass", label: "work.vault_passphrase", type: "password", note: "work.vault_note" }];
+    if (W.roles.includes("case_lead")) fields.push({ name: "move", label: "transfer.how", type: "checks", options: [["move", "transfer.move"]], note: "transfer.move_note" });
+    fields.push({ name: "why", label: "work.justification", type: "textarea", required: true });
+    const v = await dialog({ title: t("transfer.send_title", { n: shas.length }), note: t("transfer.send_note"), confirm: "transfer.send", fields,
+      check: (x) => (!x.kid.trim() && !(x.file.trim() && x.user.trim()) ? t("work.key_needed") : null) });
+    if (!v) return;
+    const key = v.kid.trim() ? { keyring_id: v.kid.trim(), passphrase: v.pass } : { file: v.file.trim(), user_id: v.user.trim(), passphrase: v.pass };
+    const res = await doAct("transfer.objects", { objects: shas, destination: { path: v.dest.trim(), key, vault_passphrase: v.vpass },
+      move: (v.move || []).includes("move"), justification: v.why }, true);
+    if (res) toast(t(res.moved ? "transfer.moved" : "transfer.sent", { n: res.count, path: res.to_path }));
   }
   function panelAnalyses(panel, r, W, can, doAct) {
     const runs = r.objects.filter((o) => String(o.roles).includes("model_run"));
@@ -1305,6 +1582,17 @@
           if (!v) return;
           const res = await doAct("backup", { out: v.out, passphrase: v.pass }, true);
           if (res) toast(t("backup.done", { path: res.path }));
+        } })]), el("div", { class: "spacer" }));
+    }
+    if (can("transfer")) {
+      panel.append(el("div", { class: "card" }, [el("h2", { i18n: "transfer.case_title" }), el("p", { class: "muted small", i18n: "transfer.case_note" }),
+        el("button", { class: "btn btn-ghost", type: "button", i18n: "transfer.case_go", onclick: async () => {
+          const v = await dialog({ title: t("transfer.case_title"), note: t("transfer.case_note"), confirm: "transfer.case_go", fields: [
+            { name: "dest", label: "transfer.case_dest", required: true, browse: "folder", note: "transfer.case_dest_note" },
+            { name: "mode", label: "transfer.mode", type: "select", options: [["handoff", "transfer.mode_handoff"], ["copy", "transfer.mode_copy"]], value: "handoff" },
+            { name: "why", label: "work.justification", type: "textarea", required: true }] });
+          if (!v) return;
+          handOver(v, W, doAct);
         } })]), el("div", { class: "spacer" }));
     }
     if (can("report")) {
@@ -1473,6 +1761,11 @@
     themeSel.addEventListener("change", () => { applyTheme(themeSel.value); render(); });
     if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (themeSel.value === "system") render(); });
     locSel.addEventListener("change", async () => { try { await loadLocale(locSel.value); render(); } catch (e) { fail(e); } });
+    const pal = document.getElementById("palette-btn");
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
+    pal.title = t(mac ? "top.palette_title_mac" : "top.palette_title");
+    if (mac) pal.querySelector("kbd").textContent = "\u2318 K";
+    pal.addEventListener("click", openPalette);
     document.getElementById("quit-btn").addEventListener("click", async () => {
       if (!(await dialog({ title: t("top.quit"), note: t("top.quit_confirm"), confirm: "top.quit", fields: [] }))) return;
       try { await api("POST", "quit"); } catch (e) { /* the server is stopping */ }
@@ -1480,6 +1773,7 @@
     });
     window.addEventListener("hashchange", route);
     route();
+    drawStatus();
   }
   start().catch((e) => { document.getElementById("main").textContent = String(e); });
 })();

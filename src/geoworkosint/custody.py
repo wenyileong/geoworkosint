@@ -402,6 +402,18 @@ def transfer_objects(source: Case, shas: list[str], destination: Case, justifica
         raise ValueError("give at least one object, each once")
     from .inventory import build_inventory
 
+    # every refusal before anything moves: a move refused at the tombstone would leave a copy behind
+    source.require("object.export", inputs=[{"sha256": sha, "role": "exported"} for sha in shas])
+    destination.require("ingest", params={"method": "received"})
+    if remove_from_source:
+        from .case import KEPT_ROLES
+        for sha in shas:
+            source.require("tombstone", inputs=[{"sha256": sha, "role": "removed"}])
+            kept = {o.get("role") for ev in source.store.events() if ev["type"] == "derive"
+                    for o in ev["outputs"] if o["sha256"] == sha} & KEPT_ROLES
+            if kept:
+                raise TransferError(f"a {sorted(kept)[0]} is part of the reasoning record and cannot be moved out; "
+                                    "send a copy instead")
     inventory = build_inventory(source.case_dir, check_integrity=False)
     payloads = {sha: source._verified(sha, "export") for sha in shas}
     transfer_id = _new_transfer_id()

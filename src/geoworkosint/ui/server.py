@@ -37,6 +37,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
        "connect-src 'self'; font-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; "
        "frame-ancestors 'none'; form-action 'none'")
 
+REAP_EVERY_S = 10.0                  # how often idle cases are looked for
+
 #: Documented routes; a test calls every one. POST routes need the token header and a JSON body.
 ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/api/about", "version, phase, libraries, extraction tools found (with launchers)"),
@@ -74,7 +76,8 @@ ROUTES: tuple[tuple[str, str, str], ...] = (
                                       "claim.submit, claim.withdraw, review, review.respond, finalise, export {session, ...}"),
     ("POST", "/api/cases/restore", "restore a backup into a new folder and verify it {backup, dest, passphrase, vault_passphrase}"),
     ("POST", "/api/native/pick", "show the operating system's file or folder dialog, in the program's own window only {kind: open|open_many|folder|save}"),
-    ("POST", "/api/session/measurements", "record the items measured on an open picture in the open case {session, id, lens, items}"),
+    ("POST", "/api/session/measurements", "record the items measured on an open picture, or on a frame of an open video (the frame is stored in the case first), in the open case {session, id, frame, lens, items}"),
+    ("POST", "/api/instance/focus", "bring this program forward for a second launch (single instance)"),
     ("POST", "/api/quit", "stop the server"),
 )
 
@@ -99,14 +102,26 @@ class AppServer(ThreadingHTTPServer):
     def __init__(self, port: int):
         super().__init__(("127.0.0.1", port), Handler)
         self.token = secrets.token_urlsafe(32)
+        self.instance_id = secrets.token_hex(8)    # names this running program in the single-instance lock
         self.jobs = api.Jobs()
         self.web = i18n.web_dir()
         self.basemaps = api.Basemaps()
         self.media = api.Media()
         self.cases = api.CaseSessions()
         self.window = None                 # set by ui.window when the interface runs in its own window
+        self._stop_reaper = threading.Event()
+        threading.Thread(target=self._reaper, name="case-reaper", daemon=True).start()
+
+    def _reaper(self) -> None:
+        """Close cases left unused past their limit, without waiting for the next request (0.13)."""
+        while not self._stop_reaper.wait(REAP_EVERY_S):
+            try:
+                self.cases.reap()
+            except Exception:              # never let the sweep stop the program
+                pass
 
     def server_close(self) -> None:
+        self._stop_reaper.set()
         self.cases.close_all()            # releases each open case's ledger and drops the keys from memory
         super().server_close()
 
@@ -182,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
     def _get_api(self, route: str) -> Any:
         parts = [unquote(p) for p in route.split("/") if p]
         if parts == ["about"]:
-            return api.about()
+            return {**api.about(), "instance": self.server.instance_id}
         if parts == ["locales"]:
             return api.locales()
         if len(parts) == 2 and parts[0] == "locales":
@@ -304,6 +319,11 @@ class Handler(BaseHTTPRequestHandler):
             return 202, api.calibration_job(body, jobs)
         if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "cancel":
             return 200, jobs.cancel(parts[1])
+        if parts == ["instance", "focus"]:
+            from . import instance
+            if instance.focus_window(self.server.window):
+                return 200, {"focused": "window"}
+            return 200, {"focused": "browser", "url": self.server.url}
         if parts == ["quit"]:
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return 200, {"stopping": True}
@@ -320,8 +340,13 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m geoworkosint.ui", description="GeoWork OSINT local interface")
     ap.add_argument("--port", type=int, default=None)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--new-instance", action="store_true", help="start even if the program is already running")
     args = ap.parse_args(argv)
+    from . import instance
+    if not args.new_instance and handed_over(instance, open_browser=not args.no_browser):
+        return 0
     server = serve(args.port)
+    held = False if args.new_instance else instance.claim(server, "browser")
     print(f"GeoWork OSINT interface: {server.url}  (Ctrl+C or Quit to stop; listening on 127.0.0.1 only)", flush=True)
     if not args.no_browser:
         threading.Timer(0.5, lambda: webbrowser.open(server.url)).start()
@@ -330,8 +355,24 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        if held:
+            instance.release(server)
         server.server_close()
     return 0
+
+
+def handed_over(instance, open_browser: bool = True) -> bool:
+    """If the program is already running for this user, bring it forward and return True."""
+    info = instance.running()
+    if info is None:
+        return False
+    answer = instance.hand_over(info)
+    if answer is None:
+        return False
+    if answer.get("focused") == "browser" and open_browser:
+        webbrowser.open(answer.get("url") or f"http://127.0.0.1:{info['port']}/")
+    print(f"GeoWork OSINT is already running ({'its window was brought forward' if answer.get('focused') == 'window' else 'opened in the browser'}).", flush=True)
+    return True
 
 
 if __name__ == "__main__":

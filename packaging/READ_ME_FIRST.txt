@@ -17,6 +17,8 @@ Running it from this folder instead
 2. Windows may warn that the program is unrecognised (it is not code-signed): choose
    "More info", then "Run anyway".
 3. Press Quit in the interface (or File > Quit), or close the window, to finish.
+Starting the program again while it runs brings the running copy forward rather than starting
+a second one. Press Ctrl+K in the program to search its pages and actions.
 
 Other ways to start it (from a command prompt in this folder)
   GeoWorkOSINT.exe --window          the interface in its own window instead of the browser

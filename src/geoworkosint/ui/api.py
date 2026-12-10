@@ -952,6 +952,7 @@ ACTIONS: dict[str, tuple[str, ...]] = {
     "backup": ("case_lead", "investigator"),
     "manage_people": ("case_lead",),
     "data_protection": ("case_lead",),
+    "transfer": ("case_lead", "investigator"),
 }
 INGEST_FOLDER_LIMIT = 2000          # files taken from one dropped or chosen folder
 REVOKE_REASONS = ("superseded", "compromised", "user_left", "other")   # ledger-event schema, key.revoke
@@ -965,12 +966,23 @@ class CaseSessions:
     holds the key in memory until it is closed, the interface stops, or an hour passes without use.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, idle_s: float = SESSION_IDLE_S) -> None:
         self._lock = threading.Lock()
         self._open: dict[str, dict] = {}
+        self.idle_s = idle_s                     # a case unused this long is closed and its key dropped
 
     # ---------------------------------------------------------------- opening and closing
     def open(self, body: dict) -> dict:
+        folder, case = self._load(body)
+        sid = uuid.uuid4().hex
+        import time
+        with self._lock:
+            self._open[sid] = {"case": case, "path": str(folder.resolve()), "used": time.monotonic(), "lock": threading.Lock()}
+        return {"session": sid, **self._summary(case)}
+
+    def _load(self, body: dict):
+        """Open the case at ``body["path"]`` with the key in ``body["key"]``; refused if already open here or if
+        the key belongs to no one in the case. Returns the folder and the open case (not registered)."""
         from ..case import Case, CaseError
         from ..keys import Signer
         from ..vault import VaultLocked, WrongPassphrase
@@ -1010,11 +1022,7 @@ class CaseSessions:
         if not roles:
             case.close()
             raise ApiError("not_a_member", "this key does not belong to anyone in the case", status=403)
-        sid = uuid.uuid4().hex
-        import time
-        with self._lock:
-            self._open[sid] = {"case": case, "path": str(folder.resolve()), "used": time.monotonic(), "lock": threading.Lock()}
-        return {"session": sid, **self._summary(case)}
+        return folder, case
 
     def close(self, body: dict) -> dict:
         with self._lock:
@@ -1034,30 +1042,39 @@ class CaseSessions:
             except Exception:
                 pass
 
-    def _get(self, body: dict) -> dict:
+    def reap(self) -> int:
+        """Close every case unused for ``idle_s``; the server calls this every few seconds, so a key does not
+        stay in memory past the limit waiting for the next request. Returns how many were closed."""
         import time
         now = time.monotonic()
         with self._lock:
-            for sid in [k for k, v in self._open.items() if now - v["used"] > SESSION_IDLE_S]:
-                stale = self._open.pop(sid)
+            stale = [self._open.pop(sid) for sid in [k for k, v in self._open.items() if now - v["used"] > self.idle_s]]
+        for s in stale:
+            with s["lock"]:
                 try:
-                    stale["case"].close()
+                    s["case"].close()
                 except Exception:
                     pass
+        return len(stale)
+
+    def _get(self, body: dict) -> dict:
+        import time
+        self.reap()
+        now = time.monotonic()
+        with self._lock:
             s = self._open.get(str(body.get("session", "")))
             if s is None:
                 raise ApiError("session_unknown", "that case is not open (it may have been closed after an hour unused)", status=404)
             s["used"] = now
         return s
 
-    @staticmethod
-    def _summary(case) -> dict:
+    def _summary(self, case) -> dict:
         user = case.signer.user_id
         roles = sorted(case.roles_of(user))
         from ..inventory import load_events
         first = next(iter(load_events(case.case_dir)), {})
         return {"case_id": case.case_id, "path": str(case.case_dir), "user_id": user, "roles": roles,
-                "title": (first.get("params") or {}).get("title", ""),
+                "title": (first.get("params") or {}).get("title", ""), "idle_limit_s": self.idle_s,
                 "allowed": sorted(a for a, who in ACTIONS.items() if set(who) & set(roles))}
 
     # ---------------------------------------------------------------- doing things
@@ -1067,6 +1084,8 @@ class CaseSessions:
         s = self._get(body)
         case = s["case"]
         just = str(body.get("justification") or "").strip()
+        if action == "transfer.case":
+            return self._transfer_case(s, body, just)
         with s["lock"]:
             try:
                 result = self._do(case, action, body, just)
@@ -1233,35 +1252,120 @@ class CaseSessions:
         if action == "dp.state":
             return {"lawful_basis": dp.lawful_basis(case.case_dir), "restricted": sorted(dp.restricted(case.case_dir)),
                     "due": dp.retention_due(case.case_dir)}
+        if action == "transfer.objects":
+            return self._transfer_objects(case, body, just)
         raise ApiError("not_found", "no such action", 404)
+
+    # ---------------------------------------------------------------- custody
+    def _transfer_objects(self, case, body: dict, just: str) -> dict:
+        """Send live objects of the open case to another case, opened here with the user's key only for this."""
+        from ..custody import TransferError, transfer_objects
+        shas = body.get("objects")
+        if not isinstance(shas, list) or not shas or not all(isinstance(x, str) and len(x) == 64 for x in shas):
+            raise ApiError("field_missing", "choose the objects to send", field="objects")
+        if not just:
+            raise ApiError("field_missing", "a transfer needs a justification", field="justification")
+        dest = body.get("destination") or {}
+        if not isinstance(dest, dict):
+            raise ApiError("field_missing", "choose the case to send to", field="destination")
+        folder, other = self._load(dest)
+        try:
+            if other.case_id == case.case_id:
+                raise ApiError("same_case", "that is this case", status=409)
+            r = transfer_objects(case, list(shas), other, just, remove_from_source=bool(body.get("move")))
+        except TransferError as exc:
+            raise ApiError("action_failed", f"TransferError: {exc}", status=409) from None
+        finally:
+            other.close()
+        return {"transfer_id": r["transfer_id"], "to_case": other.case_id, "count": len(shas),
+                "moved": bool(body.get("move")), "to_path": str(folder)}
+
+    def _transfer_case(self, s: dict, body: dict, just: str) -> dict:
+        """Hand the whole case over (or copy it) to a new folder. A handover closes the case here."""
+        from ..custody import TransferError, transfer_case
+        if "transfer" not in self._summary(s["case"])["allowed"]:
+            raise ApiError("role_denied", "your role does not allow transfers of custody", status=403)
+        mode = body.get("mode", "handoff")
+        if mode not in ("handoff", "copy"):
+            raise ApiError("field_invalid", "mode is handoff or copy")
+        raw = str(body.get("dest") or "").strip()
+        if not raw:
+            raise ApiError("field_missing", "choose a new folder", field="dest")
+        dest = Path(raw).expanduser()
+        if dest.exists():
+            raise ApiError("dest_exists", "the destination must be a new folder", status=409)
+        with s["lock"]:
+            case = s["case"]
+            try:
+                r = transfer_case(case, dest, mode=mode, label=just)
+            except PermissionError as exc:
+                raise ApiError("role_denied", str(exc), status=403) from None
+            except (TransferError, OSError, ValueError) as exc:
+                raise ApiError("action_failed", f"{type(exc).__name__}: {exc}", status=409) from None
+            out = {"transfer_id": r.transfer_id, "mode": mode, "dest": str(r.destination),
+                   "manifest_sha256": r.manifest_sha256}
+            if mode == "handoff":                           # the case now lives at dest; this session ends
+                with self._lock:
+                    for sid in [k for k, v in self._open.items() if v is s]:
+                        self._open.pop(sid)
+                return {"result": out, "closed": True}
+            return {"result": out, "state": case_inspect({"path": str(case.case_dir)}), **self._summary(case)}
 
     def record_measurements(self, body: dict, media: "Media") -> dict:
         """Record the items measured on an open still image as a measurement set of that image in the case."""
         from ..media.measure import MeasureError, measurement_file, record_measurements
         s = self._get(body)
         info = media.describe(str(body.get("id", "")))
-        if info["frames"] != 1:
-            raise ApiError("still_only", "measurements on video frames are recorded from a frame extracted into the case first")
+        frame = body.get("frame", 0)
+        if not isinstance(frame, int) or isinstance(frame, bool) or not 0 <= frame < max(1, info["frames"]):
+            raise ApiError("frame_invalid", "no such frame")
         items = body.get("items")
         if not isinstance(items, list) or not items:
             raise ApiError("items_missing", "nothing has been measured")
         lens = _lens(body.get("lens"), info["width"], info["height"])
+        video = info["frames"] > 1
+        time_s = (info.get("times") or [None] * (frame + 1))[frame] if video and frame < len(info.get("times") or []) else None
         try:
-            doc = measurement_file({"file": info["name"], "sha256": info["sha256"], "frame": 0, "time_s": None}, lens, items)
+            doc = measurement_file({"file": info["name"], "sha256": info["sha256"], "frame": frame, "time_s": time_s}, lens, items)
         except MeasureError as exc:
             raise ApiError(exc.code, str(exc)) from None
         case = s["case"]
+        just = str(body.get("justification") or "").strip()
         with s["lock"]:
             if case.object_status(info["sha256"]) != "live":
                 raise ApiError("not_in_case", "this picture is not an object of the open case: add it to the case first", status=409)
             try:
-                r = record_measurements(case, info["sha256"], lens, items, doc["observations"],
-                                        justification=str(body.get("justification") or "").strip())
+                target, extracted = info["sha256"], None
+                if video:                                   # measure on the frame, stored in the case as its own object
+                    target, extracted = self._case_frame(case, info["sha256"], frame, just)
+                r = record_measurements(case, target, lens, items, doc["observations"], justification=just)
             except PermissionError as exc:
                 raise ApiError("role_denied", str(exc), status=403) from None
             except MeasureError as exc:
                 raise ApiError(exc.code, str(exc)) from None
-        return {"measurement_set_sha256": r["measurement_set_sha256"], "seq": r["event"]["seq"], "count": len(doc["observations"])}
+            except Exception as exc:
+                if exc.__class__.__name__ == "MediaError":
+                    raise ApiError(getattr(exc, "code", "media_failed"), str(exc), status=409) from None
+                raise
+        return {"measurement_set_sha256": r["measurement_set_sha256"], "seq": r["event"]["seq"], "count": len(doc["observations"]),
+                "frame": frame, "frame_sha256": target if video else None, "frame_recorded": extracted}
+
+    @staticmethod
+    def _case_frame(case, media_sha: str, frame: int, just: str) -> tuple[str, bool]:
+        """The case's object for frame ``frame`` of ``media_sha``: the one already extracted if it is live,
+        otherwise extracted now (a ``derive`` event). Returns its hash and whether it was extracted now."""
+        from ..inventory import load_events
+        from ..media.frames import record_frame
+        for ev in load_events(case.case_dir):
+            if ev.get("type") != "derive" or (ev.get("params") or {}).get("frame") != frame:
+                continue
+            if [i.get("sha256") for i in ev.get("inputs") or []] != [media_sha]:
+                continue
+            for o in ev.get("outputs") or []:
+                if o.get("role") == "frame" and case.object_status(o["sha256"]) == "live":
+                    return o["sha256"], False
+        r = record_frame(case, media_sha, frame, justification=just or f"frame {frame} extracted for measurement")
+        return r["frame_sha256"], True
 
 
 # --------------------------------------------------------------------------- restoring a backup (0.12)

@@ -21,6 +21,7 @@ import sys
 import threading
 from pathlib import Path
 
+from .paths import settings_dir  # noqa: F401  (kept importable from here)
 from .server import main as browser_main
 from .server import serve
 
@@ -38,18 +39,6 @@ def available() -> bool:
 
 
 # --------------------------------------------------------------------------- remembered window size and place
-def settings_dir() -> Path:
-    """Where the program keeps its own settings (not case data): %APPDATA% on Windows, ~/Library/Application
-    Support on macOS, $XDG_CONFIG_HOME or ~/.config elsewhere."""
-    if sys.platform.startswith("win"):
-        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support"
-    else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / "GeoWork OSINT"
-
-
 def load_geometry(path: Path | None = None) -> dict:
     """The saved size and place, kept within sensible bounds; the default when nothing usable was saved."""
     path = path or settings_dir() / "window.json"
@@ -94,7 +83,8 @@ def build_menu(webview, window, server) -> list:
         return lambda: run_command(window, name)
 
     return [
-        M("File", [A("Open a case…", go("open_case")), Sep(), A("Quit", lambda: window.destroy())]),
+        M("File", [A("Open a case…", go("open_case")), A("Command palette…  (Ctrl+K)", go("palette")), Sep(),
+                   A("Quit", lambda: window.destroy())]),
         M("View", [A("Overview", go("overview")), A("Scenario workbench", go("simulator")), A("Calibration", go("calibration")),
                    A("Geodesy", go("geodesy")), A("Reference data", go("reference")), A("Measuring", go("media")),
                    A("Sound", go("sound")), A("Case check", go("cases")), Sep(),
@@ -170,14 +160,24 @@ def main(argv: list[str] | None = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="python -m geoworkosint.ui.window", description="GeoWork OSINT in its own window")
     ap.add_argument("--port", type=int, default=None)
+    ap.add_argument("--new-instance", action="store_true", help="start even if the program is already running")
     args = ap.parse_args(argv)
     if not available():
         print("pywebview is not installed, so the interface opens in the browser instead "
               "(python -m pip install pywebview).", flush=True)
-        return browser_main((["--port", str(args.port)] if args.port else []))
+        return browser_main((["--port", str(args.port)] if args.port else []) + (["--new-instance"] if args.new_instance else []))
+    from . import instance
+    from .server import handed_over
+    if not args.new_instance and handed_over(instance):
+        return 0
     server = serve(args.port)
+    held = False if args.new_instance else instance.claim(server, "window")
     print(f"GeoWork OSINT interface in its own window ({server.url}, 127.0.0.1 only)", flush=True)
-    open_window(server)
+    try:
+        open_window(server)
+    finally:
+        if held:
+            instance.release(server)
     return 0
 
 

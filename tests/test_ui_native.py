@@ -101,7 +101,9 @@ def test_menu_runs_fixed_commands_in_the_page():
     actions = {a.title: a for m in menu for a in m.items if isinstance(a, Action)}
     actions["Case check"].fn()
     actions["Open a case…"].fn()
-    assert wv.window.js == ['window.GeoWork && window.GeoWork.command("cases")', 'window.GeoWork && window.GeoWork.command("open_case")']
+    actions["Command palette…  (Ctrl+K)"].fn()
+    assert wv.window.js == ['window.GeoWork && window.GeoWork.command("cases")', 'window.GeoWork && window.GeoWork.command("open_case")',
+                            'window.GeoWork && window.GeoWork.command("palette")']
     actions["Quit"].fn()
     assert wv.window.destroyed
 

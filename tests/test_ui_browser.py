@@ -226,14 +226,14 @@ def test_in_the_program_window_files_come_from_dialogs_and_drops(ui, tmp_path):
         dlg.locator('input[aria-label="Your user id"]').fill("u_lead")
         dlg.locator('input[aria-label="Key passphrase"]').fill(PASSES["u_lead"])
         dlg.locator('button[type="submit"]').click()
-        page.wait_for_load_state("networkidle")
+        page.locator(".chips").get_by_text("Case lead").first.wait_for()               # signed in and drawn
         page.get_by_role("tab", name="Evidence").click()
         page.get_by_role("button", name="Add files…").click()                    # the stand-in dialog returns two files
         page.wait_for_function("() => document.querySelectorAll('.data-table tbody tr').length === 2")
         # a file dropped on the window arrives as a geowork-drop event with full paths (ui.window)
         page.evaluate("p => window.dispatchEvent(new CustomEvent('geowork-drop', {detail: [p]}))", str(tmp_path / "three.txt"))
         page.wait_for_function("() => document.querySelectorAll('.data-table tbody tr').length === 3")
-        names = page.locator(".data-table tbody tr td:first-child").all_inner_texts()
+        names = page.locator(".data-table tbody tr td.break").all_inner_texts()        # the names column
         assert sorted(names) == ["one.txt", "three.txt", "two.txt"]
         page.goto(url + "#/media")
         page.wait_for_load_state("networkidle")

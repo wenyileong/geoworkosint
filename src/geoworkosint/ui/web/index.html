@@ -18,6 +18,7 @@
     <span class="chip chip-synthetic" data-i18n="top.synthetic">Synthetic data only</span>
   </div>
   <div class="topbar-controls">
+    <button id="palette-btn" class="btn btn-ghost palette-btn" type="button" aria-keyshortcuts="Control+K Meta+K"><span data-i18n="top.palette">Commands</span> <kbd>Ctrl K</kbd></button>
     <label class="sr-only" for="mode-select" data-i18n="top.mode">Reading mode</label>
     <select id="mode-select" class="select select-small" data-i18n-title="top.mode"><option value="plain" data-i18n="mode.option_plain">Plain English</option><option value="technical" data-i18n="mode.option_technical">Technical</option></select>
     <label class="sr-only" for="theme-select" data-i18n="top.theme">Display theme</label>
@@ -42,6 +43,7 @@
   <main id="main" tabindex="-1"></main>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<footer id="statusbar" class="statusbar" aria-label="Status" data-i18n-aria="status.label"></footer>
 <script src="plot.js"></script>
 <script src="map.js"></script>
 <script src="app.js"></script>
