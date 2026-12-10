@@ -242,6 +242,7 @@
   "error.case_unopenable": "The case could not be opened for work.",
   "error.challenge_missing": "Say what must change, or why the claim is rejected.",
   "error.claim_unknown": "No such claim in this case.",
+  "error.dialog_failed": "The file dialog could not be shown. Type the path instead.",
   "error.distance_order": "The nearest distance is larger than the farthest.",
   "error.distortion_unsupported": "Undistort the frame first; lens distortion is recorded, not corrected.",
   "error.fetch_failed": "The website did not return the data. What it did return is kept as evidence.",

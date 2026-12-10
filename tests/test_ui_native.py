@@ -150,3 +150,29 @@ def test_windowed_launcher_probe_and_installer_script(tmp_path):
     assert "ChangesAssociations" not in iss and "HKLM" not in iss
     specfile = (root / "packaging" / "geoworkosint.spec").read_text(encoding="utf-8")
     assert 'name="GeoWork OSINT"' in specfile and "console=False" in specfile
+
+
+def test_file_dialogs_work_without_pywebview_importable(monkeypatch):
+    """Covers: T-UI-011"""
+    import sys
+
+    from geoworkosint.ui import api
+    monkeypatch.setitem(sys.modules, "webview", None)          # import fails, as on a machine without pywebview
+    seen = []
+
+    class Window:
+        def create_file_dialog(self, dtype, **kw):
+            seen.append(int(dtype))
+            return ("/x/a.txt",)
+    assert api.native_pick({"kind": "open"}, Window()) == {"paths": ["/x/a.txt"]}
+    api.native_pick({"kind": "folder"}, Window())
+    api.native_pick({"kind": "save", "filename": "r.html"}, Window())
+    assert seen == [10, 20, 30]
+
+    class Broken:
+        def create_file_dialog(self, dtype, **kw):
+            raise RuntimeError("closing")
+    import pytest
+    with pytest.raises(api.ApiError) as err:
+        api.native_pick({"kind": "open"}, Broken())
+    assert err.value.code == "dialog_failed"

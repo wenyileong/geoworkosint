@@ -1286,6 +1286,9 @@ def case_restore(body: dict) -> dict:
 DIALOG_KINDS = ("open", "open_many", "folder", "save")
 
 
+FILE_DIALOG_VALUES = {"OPEN": 10, "FOLDER": 20, "SAVE": 30}      # pywebview's own values (5 and 6)
+
+
 def native_pick(body: dict, window) -> dict:
     """Show the operating system's own file or folder dialog, when the interface runs in its own window."""
     if window is None:
@@ -1293,18 +1296,26 @@ def native_pick(body: dict, window) -> dict:
     kind = body.get("kind", "open")
     if kind not in DIALOG_KINDS:
         raise ApiError("kind_invalid", "unknown dialog")
-    import webview
     name = {"open": "OPEN", "open_many": "OPEN", "folder": "FOLDER", "save": "SAVE"}[kind]
+    try:
+        import webview
+    except ImportError:                                  # a window object without pywebview importable: its values
+        webview = None
     enum = getattr(webview, "FileDialog", None)          # pywebview 6: an enum (OPEN, FOLDER, SAVE; LOAD in some releases)
     dtype = None
     if enum is not None:
         dtype = getattr(enum, name, None) or (getattr(enum, "LOAD", None) if name == "OPEN" else None)
-    if dtype is None:                                    # pywebview 5: module constants
-        dtype = getattr(webview, name + "_DIALOG")
+    if dtype is None:                                    # pywebview 5: module constants; otherwise the values both use
+        dtype = getattr(webview, name + "_DIALOG", None) if webview is not None else None
+    if dtype is None:
+        dtype = FILE_DIALOG_VALUES[name]
     kw = {"allow_multiple": kind == "open_many"}
     if kind == "save" and isinstance(body.get("filename"), str):
         kw["save_filename"] = body["filename"][:200]
-    result = window.create_file_dialog(dtype, **kw)
+    try:
+        result = window.create_file_dialog(dtype, **kw)
+    except Exception as exc:                             # the window was closing, or the toolkit refused
+        raise ApiError("dialog_failed", f"the file dialog could not be shown ({type(exc).__name__})", status=409) from exc
     if not result:
         return {"paths": []}
     return {"paths": [str(x) for x in ([result] if isinstance(result, str) else result)]}

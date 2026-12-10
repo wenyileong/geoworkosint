@@ -242,6 +242,7 @@
   "error.case_unopenable": "无法打开该案件进行处理。",
   "error.challenge_missing": "请说明须修改之处或驳回理由。",
   "error.claim_unknown": "此案件中没有该结论。",
+  "error.dialog_failed": "无法显示文件对话框。请直接输入路径。",
   "error.distance_order": "最近距离大于最远距离。",
   "error.distortion_unsupported": "请先校正畸变；镜头畸变仅被记录，不作校正。",
   "error.fetch_failed": "网站未返回数据。其实际返回的内容已作为证据保存。",
