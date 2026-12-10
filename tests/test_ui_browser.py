@@ -118,8 +118,7 @@ def test_two_people_take_a_claim_to_final_by_clicking(ui):
         dlg.locator('input[aria-label="Key passphrase"]').fill(PASSES[user])
         dlg.locator('button[type="submit"]').click()
         dlg.wait_for(state="detached")
-        page.wait_for_load_state("networkidle")
-        page.wait_for_timeout(500)
+        page.wait_for_function("u => document.querySelector('#statusbar .sb-who').textContent.includes(u)", arg=user)
         assert page.locator(".case-who strong").inner_text() == user
         assert not page.locator('input[aria-label="Key passphrase"]').count()      # the passphrase is gone with the dialog
 
@@ -226,7 +225,7 @@ def test_in_the_program_window_files_come_from_dialogs_and_drops(ui, tmp_path):
         dlg.locator('input[aria-label="Your user id"]').fill("u_lead")
         dlg.locator('input[aria-label="Key passphrase"]').fill(PASSES["u_lead"])
         dlg.locator('button[type="submit"]').click()
-        page.locator(".chips").get_by_text("Case lead").first.wait_for()               # signed in and drawn
+        page.wait_for_function("() => document.querySelector('#statusbar .sb-who').textContent.includes('u_lead')")   # signed in
         page.get_by_role("tab", name="Evidence").click()
         page.get_by_role("button", name="Add files…").click()                    # the stand-in dialog returns two files
         page.wait_for_function("() => document.querySelectorAll('.data-table tbody tr').length === 2")

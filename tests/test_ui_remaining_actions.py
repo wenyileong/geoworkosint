@@ -196,7 +196,7 @@ def test_transfers_by_clicking_in_a_browser(two):
                 dlg.locator('input[aria-label="Your user id"]').fill("u_lead")
                 dlg.locator('input[aria-label="Key passphrase"]').fill(P["u_lead"])
                 dlg.locator('button[type="submit"]').click()
-                page.locator(".ws-head .chips, .chips").get_by_text("Case lead").first.wait_for()   # signed in and drawn
+                page.wait_for_function("() => document.querySelector('#statusbar .sb-who').textContent.includes('u_lead')")   # signed in
 
             sign_in("a")
             page.get_by_role("tab", name="Evidence").click()

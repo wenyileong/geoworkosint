@@ -116,7 +116,7 @@ def test_status_bar_notices_and_the_idle_clock(case_dir):
             dlg.locator('input[aria-label="Your user id"]').fill("u_lead")
             dlg.locator('input[aria-label="Key passphrase"]').fill(P["u_lead"])
             dlg.locator('button[type="submit"]').click()
-            page.locator(".chips").first.wait_for()
+            page.wait_for_function("() => document.querySelector('#statusbar .sb-who').textContent.includes('u_lead')")
             page.clock.run_for(1_500)
             text = bar.inner_text()
             assert "Status (invented data)" in text and "u_lead" in text and "case lead" in text

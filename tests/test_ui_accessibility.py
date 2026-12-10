@@ -83,7 +83,7 @@ def test_screens_and_case_workspace_pass_wcag_rules(tmp_path):
             dlg.locator('input[aria-label="Your user id"]').fill("u_lead")
             dlg.locator('input[aria-label="Key passphrase"]').fill("lead pass phrase")
             dlg.locator('button[type="submit"]').click()
-            page.locator(".chips").first.wait_for()
+            page.wait_for_function("() => document.querySelector('#statusbar .sb-who').textContent.includes('u_lead')")
             for tab in TABS:
                 page.get_by_role("tab", name=tab).click()
                 page.wait_for_load_state("networkidle")

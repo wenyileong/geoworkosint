@@ -65,7 +65,7 @@ def _sign_in(page, url, root, user):
     dlg.locator('input[aria-label="Your user id"]').fill(user)
     dlg.locator('input[aria-label="Key passphrase"]').fill(P[user])
     dlg.locator('button[type="submit"]').click()
-    page.locator(".chips").first.wait_for()
+    page.wait_for_function("u => document.querySelector('#statusbar .sb-who').textContent.includes(u)", arg=user)   # signed in
 
 
 def test_pages_keys_and_closing(ui):
