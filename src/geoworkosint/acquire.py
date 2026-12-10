@@ -30,6 +30,7 @@ from .extract.base import Partial, exif_datetime, loads_decimal, raw_text
 from .extract.runner import ExtractionOutcome, record_result
 from .extract.tools import ToolInfo, discover
 from .extract.workers import WorkerResult
+from .proc import NO_WINDOW
 
 ACQUISITION_ISOLATION = "network_acquisition+separate_process"
 
@@ -190,7 +191,7 @@ def download_platform(case: Case, url: str, tool_name: str = "yt-dlp", extra_arg
         env = dict(os.environ)
         env.update(env_overrides or {})
         start = time.monotonic()
-        proc = subprocess.run([tool.path, *args], cwd=out_dir, env=env, capture_output=True,
+        proc = subprocess.run([tool.path, *args], cwd=out_dir, env=env, capture_output=True, **NO_WINDOW,
                               stdin=subprocess.DEVNULL, timeout=timeout_s)
         duration = int((time.monotonic() - start) * 1000)
         if proc.returncode != 0:

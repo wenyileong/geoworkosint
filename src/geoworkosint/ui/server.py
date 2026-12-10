@@ -72,6 +72,8 @@ ROUTES: tuple[tuple[str, str, str], ...] = (
     ("POST", "/api/session/state", "the open case: who is working, their roles, objects and claims {session}"),
     ("POST", "/api/session/{action}", "record in the open case, checked against the user's roles: note, checkpoint, runs, claim.create, "
                                       "claim.submit, claim.withdraw, review, review.respond, finalise, export {session, ...}"),
+    ("POST", "/api/cases/restore", "restore a backup into a new folder and verify it {backup, dest, passphrase, vault_passphrase}"),
+    ("POST", "/api/native/pick", "show the operating system's file or folder dialog, in the program's own window only {kind: open|open_many|folder|save}"),
     ("POST", "/api/session/measurements", "record the items measured on an open picture in the open case {session, id, lens, items}"),
     ("POST", "/api/quit", "stop the server"),
 )
@@ -102,6 +104,7 @@ class AppServer(ThreadingHTTPServer):
         self.basemaps = api.Basemaps()
         self.media = api.Media()
         self.cases = api.CaseSessions()
+        self.window = None                 # set by ui.window when the interface runs in its own window
 
     def server_close(self) -> None:
         self.cases.close_all()            # releases each open case's ledger and drops the keys from memory
@@ -231,6 +234,7 @@ class Handler(BaseHTTPRequestHandler):
         data = target.read_bytes()
         if target.name == "index.html":
             data = data.replace(b"__SESSION_TOKEN__", self.server.token.encode())
+            data = data.replace(b"__NATIVE_WINDOW__", b"1" if self.server.window is not None else b"0")
         ctype = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json",
                  ".html": "text/html", ".png": "image/png"}.get(target.suffix, mimetypes.guess_type(target.name)[0] or "application/octet-stream")
         if ctype.startswith("text/") or ctype in ("application/json", "image/svg+xml"):
@@ -274,6 +278,8 @@ class Handler(BaseHTTPRequestHandler):
             ("scenarios", "generate"): lambda: api.scenario_generate(body),
             ("scenarios", "open"): lambda: api.scenario_open(body),
             ("cases", "inspect"): lambda: api.case_inspect(body),
+            ("cases", "restore"): lambda: api.case_restore(body),
+            ("native", "pick"): lambda: api.native_pick(body, self.server.window),
             ("cases", "report"): lambda: api.case_report(body),
             ("geodata", "preview"): lambda: api.geodata_preview(body),
             ("basemaps", "open"): lambda: self.server.basemaps.open(body),

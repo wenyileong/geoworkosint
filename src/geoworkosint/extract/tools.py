@@ -19,6 +19,7 @@ import subprocess
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from ..proc import NO_WINDOW
 
 #: Optional overrides, eg GWO_EXIFTOOL=C:\Tools\exiftool.exe
 ENV_PREFIX = "GWO_"
@@ -166,7 +167,7 @@ def resolve_launcher(path: str, *, timeout: float = 15) -> tuple[str, Launcher |
     if _is_chocolatey_shim(p):
         try:
             out = subprocess.run([str(p), "--shimgen-help"], capture_output=True, timeout=timeout,
-                                 stdin=subprocess.DEVNULL)
+                                 stdin=subprocess.DEVNULL, **NO_WINDOW)
             text = (out.stdout or b"").decode("utf-8", "replace") + "\n" + (out.stderr or b"").decode("utf-8", "replace")
         except (OSError, subprocess.TimeoutExpired):
             text = ""
@@ -190,7 +191,7 @@ def discover(name: str, executable: str, version_args: tuple[str, ...]) -> ToolI
         return None
     path, launcher = resolve_launcher(found)
     try:
-        out = subprocess.run([path, *version_args], capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
+        out = subprocess.run([path, *version_args], capture_output=True, timeout=30, stdin=subprocess.DEVNULL, **NO_WINDOW)
     except (OSError, subprocess.TimeoutExpired):
         return None
     text = (out.stdout or out.stderr).decode("utf-8", "replace").strip()

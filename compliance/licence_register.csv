@@ -45,3 +45,5 @@ cyclonedx-bom,Apache-2.0,A,subprocess,N,test,9,2026-12-06,"Writes the CycloneDX 
 uv,Apache-2.0 OR MIT,A,subprocess,N,build,9,2026-12-06,"Development tool that resolves and hashes the Windows build lockfile (scripts/lock_build.py); not used by the build itself or shipped"
 bandit,Apache-2.0,A,subprocess,N,build,9,2026-12-06,"Static security analysis of the source in CI (security-scan job); not shipped"
 pip-audit,Apache-2.0,A,subprocess,N,build,9,2026-12-06,"Checks the build lockfile against published vulnerabilities in CI; not shipped"
+axe-core,MPL-2.0,A,subprocess,N,build,9,2026-12-10,"Accessibility checker (WCAG 2.2 A and AA rules) injected into the browser process during the interface tests (tests/test_ui_accessibility.py); installed by CI with npm, never linked into or shipped with the program"
+Inno Setup,InnoSetup,A,build,Y,build,9,2026-12-10,"Builds the Windows installer (0.12); its setup and uninstall programs are in the installer. Zlib-style terms: use and redistribution for any purpose; modified versions must be marked; acknowledgement appreciated, not required (SPDX InnoSetup, checked against jrsoftware/issrc license.txt)"

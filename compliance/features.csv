@@ -108,3 +108,5 @@ GOV-08,governance,9,Implemented,"Nightly fuzzing (Hypothesis) of JSON loading, t
 GOV-09,governance,9,Implemented,Method cards installed with the package so installed copies cite them by hash
 VAL-01,validation,10,Planned,Blind synthetic trials by independent testers with a trial report
 VAL-02,validation,10,Planned,Validation dossier assembled from the RTM method cards and calibration results
+UI-10,interface,9,Implemented,"Case workspace in the interface: case header with roles and verification, tabs for evidence (adding files), analyses (running a scenario file in the case), claims, people and roles, history, export, backup and restore, and data protection; page dialogs; sortable and filterable tables; recent cases"
+UI-11,interface,9,Implemented,"Desktop behaviour in the program's own window: application menu, the operating system's file and folder dialogs, files dropped on the window added to an open case or opened for measuring, and the window's size and place remembered"

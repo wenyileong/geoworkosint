@@ -109,7 +109,7 @@ def test_write_workflows_behind_roles(setup):
 
     # the auditor may note but not finalise
     status, c = _open(srv, root, "u_aud")
-    assert c["roles"] == ["auditor"] and c["allowed"] == ["checkpoint", "note"]
+    assert c["roles"] == ["auditor"] and c["allowed"] == ["checkpoint", "history", "members", "note"]
     assert _post(srv, "session/note", {"session": c["session"], "text": "Audit visit; nothing to add."})[0] == 200
     status, r = _post(srv, "session/finalise", {"session": c["session"], "claim": claim})
     assert status == 403 and r["error"] in ("role_denied", "not_author"), r

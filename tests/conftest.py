@@ -106,7 +106,15 @@ def installed_browser() -> str | None:
 def launch_chromium(pw, **kwargs):
     """Launch the installed Chrome or Edge, else a browser Playwright has downloaded; raises if there is neither."""
     # no sign-in, sync or other background traffic from the browser: the tests must not reach the network
-    kwargs["args"] = ["--disable-background-networking", "--disable-sync", "--no-first-run", *kwargs.get("args", [])]
+    kwargs["args"] = ["--disable-background-networking", "--disable-sync", "--no-first-run", "--disable-component-update",
+                      "--disable-default-apps", "--no-default-browser-check", "--disable-domain-reliability", "--no-pings",
+                      "--disable-client-side-phishing-detection", "--metrics-recording-only", "--disable-breakpad",
+                      "--disable-features=OptimizationHints,Translate,MediaRouter,AutofillServerCommunication,SigninInterception,"
+                      "ChromeSigninIntercept,AccountConsistency,DesktopPWAsAdditionalWindowingControls",
+                      "--password-store=basic", "--use-mock-keychain",
+                      # and anything that still tries cannot leave this computer: only the loopback address resolves
+                      "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost",
+                      *kwargs.get("args", [])]
     exe = installed_browser()
     if exe:
         return pw.chromium.launch(executable_path=exe, **kwargs)

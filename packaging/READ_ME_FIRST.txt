@@ -3,13 +3,20 @@ Evidence-grade geolocation and chronolocation workbench with a verifiable audit 
 Development version: all of its tests use synthetic data, and it has not yet been externally
 validated (build plan, Phase 10). Do not rely on it for real cases yet.
 
-Running it
-1. Unzip the whole folder, then double-click GeoWorkOSINT.exe inside it. A small console
-   window opens (the engine) and the interface opens in your web browser. Everything runs on
-   this computer, on the address 127.0.0.1 only; nothing is sent over the internet.
+Installing it (recommended)
+Run GeoWorkOSINT_<version>_setup.exe. It installs for you only (no administrator rights),
+adds "GeoWork OSINT" to the Start menu, and can be removed from Settings > Apps. It changes
+nothing else on the computer. Uninstalling never removes your case folders.
+
+Running it from this folder instead
+1. Unzip the whole folder, then double-click "GeoWork OSINT.exe" inside it: the interface
+   opens in its own window (Microsoft Edge WebView2, part of Windows 10 and 11). Or
+   double-click GeoWorkOSINT.exe: a small console window opens (the engine) and the
+   interface opens in your web browser. Everything runs on this computer, on the address
+   127.0.0.1 only; nothing is sent over the internet.
 2. Windows may warn that the program is unrecognised (it is not code-signed): choose
    "More info", then "Run anyway".
-3. Press Quit in the interface, or close the console window, to finish.
+3. Press Quit in the interface (or File > Quit), or close the window, to finish.
 
 Other ways to start it (from a command prompt in this folder)
   GeoWorkOSINT.exe --window          the interface in its own window instead of the browser
@@ -27,7 +34,7 @@ installed on this computer; they are not part of this program. The interface's A
 shows which were found.
 
 In this folder
-- GeoWorkOSINT.exe and _internal: the program (keep them together).
+- GeoWork OSINT.exe, GeoWorkOSINT.exe and _internal: the program (keep them together).
 - README.md, CHANGELOG.md, docs: the project documentation and build plan.
 - THIRD_PARTY_NOTICES.txt: licences of the components bundled in the program.
 - sbom.cdx.json: the software bill of materials (CycloneDX), listing every component the

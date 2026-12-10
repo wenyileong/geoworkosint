@@ -65,6 +65,7 @@ DISTRIBUTION_EXCEPTIONS = {"Bootloader-exception", "GCC-exception-3.1"}
 PERMISSIVE = {
     "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "MPL-2.0", "Unlicense",
     "ISC", "PSF-2.0", "0BSD", "Zlib", "MIT-CMU", "HPND",
+    "InnoSetup",        # zlib-style terms (SPDX InnoSetup); the Windows installer's builder and its setup program
 }
 COPYLEFT_PREFIXES = ("GPL-", "LGPL-")
 COPYLEFT_EXACT = {"Artistic-1.0-Perl", "Artistic-1.0", "Artistic-2.0"}

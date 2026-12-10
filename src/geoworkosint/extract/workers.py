@@ -26,6 +26,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from ..proc import NO_WINDOW
 
 DEFAULT_TIMEOUT_S = 120
 MAX_OUTPUT_BYTES = 64 * 1024 * 1024
@@ -126,7 +127,7 @@ def run_isolated(argv_for: "callable", data: bytes, original_name: str,
         if sys.platform != "win32":
             kwargs["preexec_fn"] = _posix_limits(timeout_s)
         else:
-            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            kwargs.update(NO_WINDOW)
         try:
             proc = subprocess.run(argv, **kwargs)
         except subprocess.TimeoutExpired as exc:

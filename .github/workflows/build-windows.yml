@@ -1,4 +1,5 @@
-# Builds the Windows program (a folder holding GeoWorkOSINT.exe), tests it, and uploads it as a zip.
+# Builds the Windows program (a folder holding GeoWorkOSINT.exe and the windowed GeoWork OSINT.exe), tests it,
+# and uploads it as a zip and as a per-user installer (tested by installing, self-testing and uninstalling).
 # - On every push, pull request and on demand: build, self-test, smoke-test, package and upload as an artifact.
 # - On a tag like v0.10.2: the same, then create a DRAFT release with the zip attached. Nothing is
 #   published until the author reviews the draft and presses "Publish release".
@@ -45,6 +46,14 @@ jobs:
         run: |
           dist\GeoWorkOSINT\GeoWorkOSINT.exe version
           dist\GeoWorkOSINT\GeoWorkOSINT.exe selftest
+      - name: The windowed program starts and finds the console program
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\GeoWorkOSINT\GeoWork OSINT.exe" -ArgumentList "--probe","probe.txt" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Write-Error "the windowed program failed to start ($($p.ExitCode))"; exit 1 }
+          $lines = Get-Content probe.txt
+          if ($lines[1] -ne "GeoWorkOSINT.exe") { Write-Error "the windowed program would not start its workers through the console program: $lines"; exit 1 }
+          "Windowed program: version $($lines[0])"
       - name: Smoke test (demo case, verifier, interface)
         shell: pwsh
         run: |
@@ -85,6 +94,36 @@ jobs:
           "$h1  GeoWorkOSINT/GeoWorkOSINT.exe`n$h2  $zip`n$h3  GeoWorkOSINT_${v}_sbom.cdx.json" | Out-File -Encoding ascii SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
           "{0:N0} MB" -f ((Get-Item $zip).Length / 1MB)
+      - name: Installer (build, silent install, self-test of the installed program, uninstall)
+        shell: pwsh
+        run: |
+          $v = (python -c "import geoworkosint; print(geoworkosint.__version__)").Trim()
+          choco install innosetup -y --no-progress | Out-Null
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = (Get-Command iscc -ErrorAction Stop).Source }
+          & $iscc "/DAppVersion=$v" packaging\installer.iss | Out-Host
+          if ($LASTEXITCODE -ne 0) { Write-Error "the installer did not build"; exit 1 }
+          $setup = "installer-out\GeoWorkOSINT_${v}_setup.exe"
+          $target = Join-Path $env:RUNNER_TEMP "gw-install"
+          $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=$target","/LOG=install.log" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Get-Content install.log; Write-Error "silent install failed ($($p.ExitCode))"; exit 1 }
+          foreach ($f in "GeoWorkOSINT.exe", "GeoWork OSINT.exe", "READ_ME_FIRST.txt", "THIRD_PARTY_NOTICES.txt") {
+            if (-not (Test-Path (Join-Path $target $f))) { Write-Error "$f was not installed"; exit 1 }
+          }
+          $menu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\GeoWork OSINT\GeoWork OSINT.lnk"
+          if (-not (Test-Path $menu)) { Write-Error "no Start-menu entry"; exit 1 }
+          & (Join-Path $target "GeoWorkOSINT.exe") selftest | Out-Host
+          if ($LASTEXITCODE -ne 0) { Write-Error "the installed program failed its self-test"; exit 1 }
+          $u = Start-Process -FilePath (Join-Path $target "unins000.exe") -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru -Wait
+          if ($u.ExitCode -ne 0) { Write-Error "uninstall failed ($($u.ExitCode))"; exit 1 }
+          for ($i = 0; $i -lt 30 -and (Test-Path (Join-Path $target "GeoWorkOSINT.exe")); $i++) { Start-Sleep 1 }
+          if (Test-Path (Join-Path $target "GeoWorkOSINT.exe")) { Write-Error "uninstall left the program behind"; exit 1 }
+          if (Test-Path $menu) { Write-Error "uninstall left the Start-menu entry"; exit 1 }
+          Copy-Item $setup .
+          $h = (Get-FileHash "GeoWorkOSINT_${v}_setup.exe" -Algorithm SHA256).Hash.ToLower()
+          "$h  GeoWorkOSINT_${v}_setup.exe" | Out-File -Append -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          "Installer: {0:N0} MB, installed, self-tested and uninstalled" -f ((Get-Item $setup).Length / 1MB)
       - name: Signed build provenance (pushes to this repository only)
         if: github.event_name != 'pull_request'
         uses: actions/attest-build-provenance@v2
@@ -92,6 +131,7 @@ jobs:
           subject-path: |
             GeoWorkOSINT_*_windows.zip
             GeoWorkOSINT_*_sbom.cdx.json
+            GeoWorkOSINT_*_setup.exe
             dist/GeoWorkOSINT/GeoWorkOSINT.exe
       - uses: actions/upload-artifact@v4
         with:
@@ -99,6 +139,7 @@ jobs:
           path: |
             GeoWorkOSINT_*_windows.zip
             GeoWorkOSINT_*_sbom.cdx.json
+            GeoWorkOSINT_*_setup.exe
             SHA256SUMS.txt
           if-no-files-found: error
   draft-release:
@@ -117,4 +158,4 @@ jobs:
         run: |
           { echo "Windows build of GeoWork OSINT ${GITHUB_REF_NAME#v}. Development version: synthetic data only, not yet externally validated."; echo; echo 'Check where it was built: `gh attestation verify GeoWorkOSINT_<version>_windows.zip --repo '"$GITHUB_REPOSITORY"'`'; echo; echo '**SHA-256**'; echo '```'; cat SHA256SUMS.txt; echo '```'; } > notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
-            --title "GeoWork OSINT ${GITHUB_REF_NAME#v}" --notes-file notes.md GeoWorkOSINT_*_windows.zip GeoWorkOSINT_*_sbom.cdx.json SHA256SUMS.txt
+            --title "GeoWork OSINT ${GITHUB_REF_NAME#v}" --notes-file notes.md GeoWorkOSINT_*_windows.zip GeoWorkOSINT_*_setup.exe GeoWorkOSINT_*_sbom.cdx.json SHA256SUMS.txt

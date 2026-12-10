@@ -24,6 +24,12 @@ jobs:
       - name: Install extraction tools (Ubuntu)
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q libimage-exiftool-perl mediainfo ffmpeg
+      # Accessibility (T-UI-010): axe-core, injected into the browser by tests/test_ui_accessibility.py (Ubuntu only)
+      - name: Install the accessibility checker (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/axe" axe-core@4
+          echo "GEOWORK_AXE=$RUNNER_TEMP/axe/node_modules/axe-core/axe.min.js" >> "$GITHUB_ENV"
       # Server mode (PLAT-04) is tested against the PostgreSQL that GitHub's Ubuntu runners have installed;
       # the Windows runners skip those tests.
       - name: Start PostgreSQL (Ubuntu)

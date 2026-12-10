@@ -161,6 +161,12 @@ def test_every_documented_route_answers(srv, tmp_path):
         if route in ("/api/cases/inspect", "/api/cases/report"):
             assert status == 400 and body["error"] == "not_a_case"
             continue
+        if route == "/api/cases/restore":                    # restoring: test_phase12_workspace
+            assert status == 400 and body["error"] == "field_missing"
+            continue
+        if route == "/api/native/pick":                      # no native window in a browser test
+            assert status == 409 and body["error"] == "not_native"
+            continue
         if route in ("/api/geodata/preview", "/api/media/open"):
             assert status == 400 and body["error"] == "path_not_file"
             continue

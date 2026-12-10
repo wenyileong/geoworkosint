@@ -62,4 +62,29 @@ exe = EXE(
     icon=str(ROOT / "packaging" / "geoworkosint.ico"),
     version=str(ROOT / "packaging" / "version_info.txt") if (ROOT / "packaging" / "version_info.txt").exists() else None,
 )
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="GeoWorkOSINT")
+# The windowed program (0.12): the interface in its own window with no console, for the Start menu. It shares
+# the folder, libraries and data with the console program, which it uses to run the isolated workers.
+w = Analysis(
+    [str(ROOT / "packaging" / "launcher_window.py")],
+    pathex=[str(SRC)],
+    datas=datas,
+    binaries=binaries,
+    hiddenimports=hiddenimports,
+    excludes=["tkinter", "matplotlib", "pandas", "IPython", "pytest", "hypothesis", "PIL.ImageQt", "PyQt5", "PyQt6", "PySide2"],
+    noarchive=False,
+)
+wpyz = PYZ(w.pure)
+wexe = EXE(
+    wpyz,
+    w.scripts,
+    [],
+    exclude_binaries=True,
+    name="GeoWork OSINT",
+    console=False,
+    upx=False,
+    debug=False,
+    strip=False,
+    icon=str(ROOT / "packaging" / "geoworkosint.ico"),
+    version=str(ROOT / "packaging" / "version_info.txt") if (ROOT / "packaging" / "version_info.txt").exists() else None,
+)
+coll = COLLECT(exe, wexe, a.binaries, w.binaries, a.datas, w.datas, strip=False, upx=False, name="GeoWorkOSINT")

@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import urllib.request
 from typing import Protocol
+from .proc import NO_WINDOW
 
 
 class AnchorError(Exception):
@@ -99,7 +100,8 @@ class OpenTimestampsProvider:
         if not self.ots:
             raise AnchorError("the ots program (opentimestamps-client) is not installed")
         try:
-            return subprocess.run([self.ots, *args], cwd=cwd, capture_output=True, timeout=self.timeout, stdin=subprocess.DEVNULL)
+            return subprocess.run([self.ots, *args], cwd=cwd, capture_output=True, timeout=self.timeout, stdin=subprocess.DEVNULL,
+                                  **NO_WINDOW)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise AnchorError(f"ots could not run: {exc}") from None
 

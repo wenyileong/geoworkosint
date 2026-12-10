@@ -813,10 +813,17 @@ def case_inspect(body: dict) -> dict:
         locked = False
     except VaultLocked:
         locked = True
-    return {"path": str(folder), "outcome": report.outcome,
+    try:
+        from ..inventory import load_events
+        evs = load_events(folder)
+        title, history, members = (evs[0].get("params") or {}).get("title", "") if evs else "", _history_rows(evs), _member_rows(evs)
+    except Exception:  # a damaged record still gets its verification report
+        title, history, members = "", [], []
+    return {"path": str(folder), "outcome": report.outcome, "title": title,
             "findings": [{"level": f.level, "code": f.code, "message": f.message, "seq": f.seq} for f in report.findings],
             "objects": rows, "inventory_error": inv_error, "claims": claims, "claims_map": cmap,
-            "reason_error": None if reason_error == "vault_locked" else reason_error, "vault_locked": locked}
+            "reason_error": None if reason_error == "vault_locked" else reason_error, "vault_locked": locked,
+            "history": history, "members": members}
 
 
 class _ReadOnlyCase:
@@ -894,6 +901,37 @@ def runtime() -> dict:
     return {"python": sys.version.split()[0]}
 
 
+# --------------------------------------------------------------------------- history and members (0.12)
+def _history_rows(events: list[dict]) -> list[dict]:
+    rows = []
+    for ev in events:
+        p = ev.get("params") or {}
+        rows.append({"seq": ev["seq"], "time": ev.get("time_utc") or "", "type": ev["type"],
+                     "user": (ev.get("actor") or {}).get("user_id", ""), "justification": ev.get("justification") or "",
+                     "inputs": len(ev.get("inputs") or []), "outputs": len(ev.get("outputs") or []),
+                     "detail": str(p.get("title") or p.get("original_name") or p.get("action") or p.get("key") or p.get("user_id")
+                                   or p.get("method") or p.get("format") or "")[:120]})
+    return rows
+
+
+def _member_rows(events: list[dict]) -> list[dict]:
+    from geoworkosint_verifier.events import key_id_for
+    from geoworkosint_verifier.roles import RoleBook
+    book, users = RoleBook(), {}
+    for ev in events:
+        book.apply(ev)
+        p = ev.get("params") or {}
+        if ev["type"] in ("case.create", "key.create") and p.get("public_key"):
+            u = users.setdefault(p["user_id"], {"display_name": p.get("display_name", ""), "keys": {}})
+            u["keys"][key_id_for(p["public_key"])] = True
+        elif ev["type"] == "key.revoke":
+            for u in users.values():
+                if p.get("key_id") in u["keys"]:
+                    u["keys"][p["key_id"]] = False
+    return [{"user_id": uid, "display_name": u["display_name"], "roles": sorted(book.of(uid)), "live": any(u["keys"].values()),
+             "keys": [{"key_id": k, "live": v} for k, v in u["keys"].items()]} for uid, u in sorted(users.items())]
+
+
 # --------------------------------------------------------------------------- case sessions (UI-08)
 # Actions the interface offers, with the roles that may take them (the ledger decides; this only greys out
 # buttons). Mirrors geoworkosint_verifier.roles.
@@ -906,7 +944,17 @@ ACTIONS: dict[str, tuple[str, ...]] = {
     "measure": ("case_lead", "investigator"),
     "export": ("case_lead", "investigator"),
     "checkpoint": ("case_lead", "investigator", "reviewer", "auditor", "read_only"),
+    "history": ("case_lead", "investigator", "reviewer", "auditor", "read_only"),
+    "members": ("case_lead", "investigator", "reviewer", "auditor", "read_only"),
+    "ingest": ("case_lead", "investigator"),
+    "analyse": ("case_lead", "investigator"),
+    "report": ("case_lead", "investigator"),
+    "backup": ("case_lead", "investigator"),
+    "manage_people": ("case_lead",),
+    "data_protection": ("case_lead",),
 }
+INGEST_FOLDER_LIMIT = 2000          # files taken from one dropped or chosen folder
+REVOKE_REASONS = ("superseded", "compromised", "user_left", "other")   # ledger-event schema, key.revoke
 SESSION_IDLE_S = 3600
 
 
@@ -1006,7 +1054,10 @@ class CaseSessions:
     def _summary(case) -> dict:
         user = case.signer.user_id
         roles = sorted(case.roles_of(user))
+        from ..inventory import load_events
+        first = next(iter(load_events(case.case_dir)), {})
         return {"case_id": case.case_id, "path": str(case.case_dir), "user_id": user, "roles": roles,
+                "title": (first.get("params") or {}).get("title", ""),
                 "allowed": sorted(a for a, who in ACTIONS.items() if set(who) & set(roles))}
 
     # ---------------------------------------------------------------- doing things
@@ -1026,6 +1077,12 @@ class CaseSessions:
                 raise ApiError(exc.code, str(exc), status=403 if who else 409) from None
             except (CaseError, ValueError, KeyError) as exc:
                 raise ApiError("action_failed", f"{type(exc).__name__}: {exc}", status=409) from None
+            except Exception as exc:                   # e.g. dp.DPError, IntegrityError, a schema refusal
+                if exc.__class__.__name__ == "ValidationError":
+                    raise ApiError("field_invalid", f"not accepted by the case's record: {exc.message}") from None
+                if exc.__class__.__name__ in ("DPError", "IntegrityError", "RecordError", "ExportError", "LedgerError"):
+                    raise ApiError("action_failed", f"{type(exc).__name__}: {exc}", status=409) from None
+                raise
             return {"result": result, "state": case_inspect({"path": str(case.case_dir)}), **self._summary(case)}
 
     def state(self, body: dict) -> dict:
@@ -1072,6 +1129,110 @@ class CaseSessions:
             r = export_bundle(case, out, profile=str(body.get("profile") or "standard"), justification=just)
             return {"out": r["path"], "manifest_sha256": r["manifest_sha256"], "seq": r["event"]["seq"],
                     "objects": len((r["manifest"].get("objects") or {}).get("included") or [])}
+        return self._do_workspace(case, action, body, just, text)
+
+    # ---------------------------------------------------------------- the case workspace (0.12)
+    def _do_workspace(self, case, action: str, body: dict, just: str, text) -> dict:
+        from ..inventory import load_events
+        if action == "ingest":
+            raw = body.get("paths")
+            if not isinstance(raw, list) or not raw or not all(isinstance(x, str) for x in raw):
+                raise ApiError("field_missing", "choose one or more files or folders", field="paths")
+            files: list[Path] = []
+            for item in raw:
+                q = Path(item.strip()).expanduser()
+                if q.is_dir():
+                    found = sorted(f for f in q.rglob("*") if f.is_file() and not f.name.startswith("."))
+                    if len(files) + len(found) > INGEST_FOLDER_LIMIT:
+                        raise ApiError("too_many_files", f"more than {INGEST_FOLDER_LIMIT} files; add the folder in parts")
+                    files += found
+                elif q.is_file():
+                    files.append(q)
+                else:
+                    raise ApiError("path_not_found", "no such file or folder", path=str(q))
+            added = []
+            for f in files:
+                ev = case.ingest(f)
+                added.append({"name": f.name, "sha256": ev["outputs"][0]["sha256"], "seq": ev["seq"]})
+            return {"added": added}
+        if action == "history":
+            return {"events": _history_rows(load_events(case.case_dir))}
+        if action == "members":
+            return {"members": _member_rows(load_events(case.case_dir))}
+        if action == "member.add":
+            roles = body.get("roles") or []
+            if not isinstance(roles, list) or not roles:
+                raise ApiError("field_missing", "choose at least one role", field="roles")
+            key = text("public_key").lower()
+            if len(key) != 64 or any(ch not in "0123456789abcdef" for ch in key):
+                raise ApiError("key_invalid", "the public key must be 64 hexadecimal characters", field="public_key")
+            ev = case.add_key(key, text("user_id"), text("display_name"), just or "member added", roles=roles)
+            return {"seq": ev["seq"]}
+        if action == "member.roles":
+            roles = body.get("roles") or []
+            if not isinstance(roles, list) or not roles:
+                raise ApiError("field_missing", "choose at least one role", field="roles")
+            return {"seq": case.set_roles(text("user_id"), roles, just or "roles changed")["seq"]}
+        if action == "member.revoke":
+            reason = text("reason")
+            if reason not in REVOKE_REASONS:
+                raise ApiError("field_invalid", "choose why the key is revoked", field="reason", choices=list(REVOKE_REASONS))
+            return {"seq": case.revoke_key(text("key_id"), reason, just or "key revoked")["seq"]}
+        if action == "analyse":
+            sha = text("sha256")
+            if case.object_status(sha) != "live":
+                raise ApiError("not_in_case", "that object is not a live object of this case")
+            import tempfile
+            from ..infer.record import record_model_run
+            from ..sim.calibration import infer_any
+            data = case.read_for_analysis(sha, "analysis of a scenario file")
+            with tempfile.TemporaryDirectory() as tmp:
+                q = Path(tmp) / "s.json"
+                q.write_bytes(data)
+                try:
+                    sc = load_scenario(q)
+                except (ValueError, TypeError, KeyError, UnicodeDecodeError) as exc:
+                    raise ApiError("not_a_scenario", f"that object is not a scenario file: {exc}") from None
+            try:
+                post = infer_any(sc)
+            except ValueError as exc:
+                raise ApiError("not_analysable", str(exc)) from None
+            r = record_model_run(case, post, parents=[sha], justification=just or "analysis run from the interface")
+            return {"model_run": r["model_run"]["id"], "seq": r["event"]["seq"]}
+        if action == "report":
+            from ..report.case_report import record_case_report
+            r = record_case_report(case, justification=just or "case report written from the interface")
+            return {"markdown": r["markdown"], "html": r["html"], "seq": r["event"]["seq"]}
+        if action == "backup":
+            from ..backup import BackupError, backup_case
+            pw = str(body.get("passphrase") or "")
+            if len(pw) < 12:
+                raise ApiError("passphrase_short", "the backup passphrase must be at least 12 characters", field="passphrase")
+            try:
+                r = backup_case(case, Path(text("out")).expanduser(), passphrase=pw, justification=just or "backup from the interface")
+            except BackupError as exc:
+                raise ApiError("backup_failed", str(exc), status=409) from None
+            return {"path": str(r.path), "files": r.files}
+        from .. import dp
+        if action == "dp.restrict":
+            shas = body.get("objects") or []
+            if not isinstance(shas, list) or not shas:
+                raise ApiError("field_missing", "choose the objects to restrict", field="objects")
+            return {"seq": dp.restrict(case, shas, text("justification"))["seq"]}
+        if action == "dp.lawful_basis":
+            ev = dp.record_lawful_basis(case, controller=text("controller"), regime=text("regime"), basis=text("basis"),
+                                        purpose=text("purpose"), special_categories=text("special_categories", need=False), justification=just)
+            return {"seq": ev["seq"]}
+        if action == "dp.retention":
+            rules = body.get("rules") or []
+            return {"seq": dp.set_retention(case, rules, text("justification"))["seq"]}
+        if action == "dp.retention_due":
+            return {"due": dp.retention_due(case.case_dir)}
+        if action == "dp.apply_retention":
+            return {"removed": dp.apply_retention(case)}
+        if action == "dp.state":
+            return {"lawful_basis": dp.lawful_basis(case.case_dir), "restricted": sorted(dp.restricted(case.case_dir)),
+                    "due": dp.retention_due(case.case_dir)}
         raise ApiError("not_found", "no such action", 404)
 
     def record_measurements(self, body: dict, media: "Media") -> dict:
@@ -1101,3 +1262,49 @@ class CaseSessions:
             except MeasureError as exc:
                 raise ApiError(exc.code, str(exc)) from None
         return {"measurement_set_sha256": r["measurement_set_sha256"], "seq": r["event"]["seq"], "count": len(doc["observations"])}
+
+
+# --------------------------------------------------------------------------- restoring a backup (0.12)
+def case_restore(body: dict) -> dict:
+    """Restore a backup into a new folder and verify it. Nothing is signed (no case is open); the restore is
+    recorded when the restored case is next opened for work by a case lead, who may record it then."""
+    from ..backup import BackupError, read_header, restore_case
+    src, dest = str(body.get("backup") or "").strip(), str(body.get("dest") or "").strip()
+    if not src or not dest:
+        raise ApiError("field_missing", "give the backup file and a new folder to restore into")
+    try:
+        header = read_header(Path(src).expanduser())
+        r = restore_case(Path(src).expanduser(), Path(dest).expanduser(), passphrase=str(body.get("passphrase") or "") or None,
+                         vault_passphrase=str(body.get("vault_passphrase") or "") or None)
+    except (BackupError, FileNotFoundError, ValueError) as exc:
+        raise ApiError("restore_failed", f"{type(exc).__name__}: {exc}", status=409) from None
+    return {"path": str(Path(dest).expanduser()), "outcome": r["outcome"], "standalone": bool(r.get("standalone")),
+            "backup_id": header.get("backup_id"), "case_id": header.get("case_id")}
+
+
+# --------------------------------------------------------------------------- native dialogs (0.12)
+DIALOG_KINDS = ("open", "open_many", "folder", "save")
+
+
+def native_pick(body: dict, window) -> dict:
+    """Show the operating system's own file or folder dialog, when the interface runs in its own window."""
+    if window is None:
+        raise ApiError("not_native", "file dialogs are available in the program's own window; type the path instead", status=409)
+    kind = body.get("kind", "open")
+    if kind not in DIALOG_KINDS:
+        raise ApiError("kind_invalid", "unknown dialog")
+    import webview
+    name = {"open": "OPEN", "open_many": "OPEN", "folder": "FOLDER", "save": "SAVE"}[kind]
+    enum = getattr(webview, "FileDialog", None)          # pywebview 6: an enum (OPEN, FOLDER, SAVE; LOAD in some releases)
+    dtype = None
+    if enum is not None:
+        dtype = getattr(enum, name, None) or (getattr(enum, "LOAD", None) if name == "OPEN" else None)
+    if dtype is None:                                    # pywebview 5: module constants
+        dtype = getattr(webview, name + "_DIALOG")
+    kw = {"allow_multiple": kind == "open_many"}
+    if kind == "save" and isinstance(body.get("filename"), str):
+        kw["save_filename"] = body["filename"][:200]
+    result = window.create_file_dialog(dtype, **kw)
+    if not result:
+        return {"paths": []}
+    return {"paths": [str(x) for x in ([result] if isinstance(result, str) else result)]}

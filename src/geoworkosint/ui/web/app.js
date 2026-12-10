@@ -9,7 +9,7 @@
   const TOKEN = document.querySelector('meta[name="geowork-token"]').content;
   const TOOL = "#0ea5e9", TRUTH = "#10b981", MAPC = "#ef4444";
   const S = { mode: "plain", strings: {}, locale: "en-GB", meta: {}, locales: [], page: "overview", about: null,
-    scenario: null, reveal: false, sim: null, calib: null, job: null, caseResult: null, casePath: "", card: null, work: null };
+    scenario: null, reveal: false, sim: null, calib: null, job: null, caseResult: null, casePath: "", card: null, work: null, caseTab: "summary", onDrop: null };
   const charts = [], maps = [];
 
   // ------------------------------------------------------------------ i18n
@@ -98,7 +98,7 @@
   function table(columns, rows) {
     const head = el("tr", {}, columns.map((c) => el("th", { text: t(c.key) })));
     const body = rows.map((r) => el("tr", {}, columns.map((c) => el("td", { class: c.num ? "num" : (c.cls || null), text: c.get ? c.get(r) : r[c.id] }))));
-    return el("div", { class: "table-wrap" }, [el("table", {}, [el("thead", {}, [head]), el("tbody", {}, body)])]);
+    return el("div", { class: "table-wrap", tabindex: "0" }, [el("table", {}, [el("thead", {}, [head]), el("tbody", {}, body)])]);   // scrollable by keyboard
   }
   function issuesList(issues) {
     if (!issues || !issues.length) return el("p", { class: "ok-text", i18n: "issues.none" });
@@ -147,6 +147,7 @@
   }
   function render() {
     clearCharts();
+    S.onDrop = null;                                 // each page sets its own handler for dropped files
     const main = document.getElementById("main");
     main.replaceChildren();
     ({ overview: renderOverview, simulator: renderSimulator, calibration: renderCalibration, geodesy: renderGeodesy,
@@ -604,7 +605,9 @@
       try { M.info = await api("POST", "media/open", { path: path.value }); M.frame = 0; M.items = []; M.obs = []; M.pending = []; M.reveal = false; drawMedia(out); }
       catch (e) { fail(e); } finally { open.disabled = false; }
     });
-    main.append(el("div", { class: "card" }, [guide("media"), el("div", { class: "controls" }, [field("media.path", path, "media.formats"), open]),
+    if (NATIVE) S.onDrop = (paths) => { path.value = paths[0]; open.click(); };     // a picture dropped on the window
+    main.append(el("div", { class: "card" }, [guide("media"), el("div", { class: "controls" }, [field("media.path", path, "media.formats"),
+      NATIVE ? browseButton(path, "open") : null, open]),
       el("p", { class: "muted small", i18n: "media.readonly" })]), el("div", { class: "spacer" }), out);
     if (M.info) drawMedia(out);
   }
@@ -665,7 +668,9 @@
       measureItem(item);
     }
     const reveal = el("button", { class: "btn btn-ghost", type: "button", i18n: M.reveal ? "media.hide" : "media.reveal",
-      onclick: () => { if (!M.reveal && !window.confirm(t("media.reveal_confirm"))) return; M.reveal = !M.reveal; drawMedia(out); } });
+      onclick: async () => {
+        if (!M.reveal && !(await dialog({ title: t("media.reveal"), note: t("media.reveal_confirm"), confirm: "media.reveal", fields: [] }))) return;
+        M.reveal = !M.reveal; drawMedia(out); } });
     const pic = el("div", {});
     const status = el("p", { class: "small muted", text: M.tool === "stated_time" ? "" : t("media.picks", { n: M.pending.length, of: MEDIA_TOOLS[M.tool] }) });
     const rows = M.items.map((it, i) => ({ i, tool: t("media.tool_" + it.tool), label: it.point_id || it.object_id || it.profile_id || "",
@@ -681,7 +686,7 @@
     });
     const rec = S.work && info.frames === 1 && S.work.allowed.includes("measure") ? el("button", { class: "btn", type: "button", i18n: "media.record_open", disabled: M.items.length ? null : "" }) : null;
     if (rec) rec.addEventListener("click", async () => {
-      const why = window.prompt(t("work.justification_prompt")) || "";
+      const why = await reason("media.record_open"); if (why === null) return;
       try {
         const lens = M.items.some((it) => it.tool === "column_bearing" || it.tool === "skyline_point") ? lensBody() : null;
         const r = await api("POST", "session/measurements", { session: S.work.session, id: info.id, lens, items: M.items, justification: why });
@@ -736,7 +741,9 @@
         A.sel = r.id; A.view = null; path.value = ""; drawSound(out);
       } catch (e) { fail(e); } finally { open.disabled = false; }
     });
-    main.append(el("div", { class: "card" }, [guide("sound"), el("div", { class: "controls" }, [field("sound.path", path, "sound.formats"), open]),
+    if (NATIVE) S.onDrop = (paths) => { path.value = paths[0]; open.click(); };     // a recording dropped on the window
+    main.append(el("div", { class: "card" }, [guide("sound"), el("div", { class: "controls" }, [field("sound.path", path, "sound.formats"),
+      NATIVE ? browseButton(path, "open") : null, open]),
       el("p", { class: "muted small", i18n: "sound.readonly" })]), el("div", { class: "spacer" }), out);
     drawSound(out);
   }
@@ -853,104 +860,366 @@
     out.replaceChildren(...kids);
   }
 
-  // ------------------------------------------------------------------ cases (read-only)
+  // ------------------------------------------------------------------ dialogs, data tables, files (0.12)
+  // Dialogs are part of the page (a <dialog> element), never the browser's prompt boxes: they can say what a
+  // field is for, require it, and work alike in a browser and in the program's own window.
+  const NATIVE = (document.querySelector('meta[name="geowork-native"]') || {}).content === "1";
+  function dialog(opts) {
+    return new Promise((resolve) => {
+      const d = el("dialog", { class: "modal", "aria-labelledby": "dlg-title" });
+      const inputs = {};
+      const rows = (opts.fields || []).map((f) => {
+        let input;
+        if (f.type === "textarea") input = el("textarea", { class: "input wide", rows: String(f.rows || 3) });
+        else if (f.type === "select") input = select(f.options, f.value);
+        else if (f.type === "checks") {
+          input = el("div", { class: "checks", role: "group", "aria-label": t(f.label) }, f.options.map(([v, k]) => el("label", { class: "field inline" }, [
+            el("input", { type: "checkbox", value: v, checked: (f.value || []).includes(v) ? "" : null }), el("span", { text: t(k) })])));
+        } else input = el("input", { type: f.type || "text", class: "input wide", autocomplete: f.type === "password" ? "new-password" : "off" });
+        if (f.type !== "checks" && f.type !== "select" && f.value !== undefined && f.value !== null) input.value = f.value;
+        if (f.type !== "checks") input.setAttribute("aria-label", t(f.label));
+        if (f.placeholder) input.placeholder = t(f.placeholder);
+        inputs[f.name] = input;
+        const fld = field(f.label, input, f.note);
+        if (f.browse && NATIVE) fld.appendChild(browseButton(input, f.browse));
+        return fld;
+      });
+      const err = el("p", { class: "err-text small", role: "alert", hidden: true });
+      const ok = el("button", { class: "btn" + (opts.danger ? " btn-danger" : ""), type: "submit", text: t(opts.confirm || "dlg.ok") });
+      const cancel = el("button", { class: "btn btn-ghost", type: "button", text: t("dlg.cancel") });
+      const form = el("form", { method: "dialog", novalidate: "" }, [el("h2", { id: "dlg-title", text: opts.title }),
+        opts.note ? el("p", { class: "muted small", text: opts.note }) : null, ...rows, err, el("div", { class: "btn-row modal-actions" }, [cancel, ok])]);
+      d.append(form); document.body.append(d);
+      const finish = (v) => { d.close(); d.remove(); resolve(v); };
+      cancel.addEventListener("click", () => finish(null));
+      d.addEventListener("cancel", (e) => { e.preventDefault(); finish(null); });
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const vals = {};
+        for (const f of opts.fields || []) {
+          const i = inputs[f.name];
+          vals[f.name] = f.type === "checks" ? Array.from(i.querySelectorAll("input:checked")).map((x) => x.value) : i.value;
+          const empty = f.type === "checks" ? !vals[f.name].length : !String(vals[f.name]).trim();
+          if (f.required && empty) { err.textContent = t("dlg.required", { field: t(f.label) }); err.hidden = false; (f.type === "checks" ? i.querySelector("input") : i).focus(); return; }
+        }
+        const problem = opts.check ? opts.check(vals) : null;
+        if (problem) { err.textContent = problem; err.hidden = false; return; }
+        finish(vals);
+      });
+      d.showModal();
+      const first = form.querySelector("input, textarea, select");
+      if (first) first.focus();
+    });
+  }
+  // The reason recorded with an action: "" when left empty, null when the person cancels.
+  async function reason(titleKey, required) {
+    const v = await dialog({ title: t(titleKey), fields: [{ name: "why", label: "work.justification", type: "textarea", required: !!required, note: required ? null : "work.justification_note" }],
+      confirm: "dlg.record" });
+    return v === null ? null : v.why.trim();
+  }
+  // A table that sorts by any column and filters as you type (and, with opts.select, lets rows be chosen).
+  function dataTable(columns, rows, opts) {
+    opts = opts || {};
+    let key = opts.sort === undefined ? null : opts.sort, dir = opts.dir || 1, needle = "";
+    const chosen = new Set();
+    const value = (c, r) => (c.sortValue ? c.sortValue(r) : c.get ? c.get(r) : r[c.id]);
+    const text = (c, r) => { const v = c.get ? c.get(r) : r[c.id]; return v === null || v === undefined ? "" : String(v); };
+    const body = el("tbody");
+    const count = el("span", { class: "muted small" });
+    const heads = columns.map((c, i) => {
+      const th = el("th", { scope: "col" }, [el("button", { class: "th-sort", type: "button", text: t(c.key) })]);
+      th.firstChild.addEventListener("click", () => { dir = key === i ? -dir : 1; key = i; draw(); });
+      return th;
+    });
+    function draw() {
+      let shown = rows.filter((r) => !needle || columns.some((c) => text(c, r).toLowerCase().includes(needle)));
+      if (key !== null) {
+        const c = columns[key];
+        shown = shown.slice().sort((a, b) => { const x = value(c, a), y = value(c, b);
+          return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), S.locale, { numeric: true })) * dir; });
+      }
+      heads.forEach((h, i) => h.setAttribute("aria-sort", key === i ? (dir > 0 ? "ascending" : "descending") : "none"));
+      body.replaceChildren(...shown.map((r) => {
+        const cells = columns.map((c) => { const v = c.render ? c.render(r) : null;
+          return el("td", { class: c.num ? "num" : (c.cls || null) }, v ? [v] : [text(c, r)]); });
+        if (opts.select) {
+          const id = opts.select(r), box = el("input", { type: "checkbox", "aria-label": t("table.choose"), checked: chosen.has(id) ? "" : null });
+          box.addEventListener("change", () => { if (box.checked) chosen.add(id); else chosen.delete(id); });
+          cells.unshift(el("td", {}, [box]));
+        }
+        return el("tr", {}, cells);
+      }));
+      count.textContent = t("table.count", { n: shown.length, total: rows.length });
+    }
+    const head = el("tr", {}, (opts.select ? [el("th", { scope: "col", text: "" })] : []).concat(heads));
+    const kids = [];
+    if (opts.filter !== false) {
+      const f = el("input", { type: "search", class: "input", placeholder: t("table.filter"), "aria-label": t("table.filter") });
+      f.addEventListener("input", () => { needle = f.value.trim().toLowerCase(); draw(); });
+      kids.push(el("div", { class: "table-tools" }, [f, count, ...(opts.tools || [])]));
+    }
+    kids.push(el("div", { class: "table-wrap", tabindex: "0" }, [el("table", {}, [el("thead", {}, [head]), body])]));
+    draw();
+    const node = el("div", { class: "data-table" }, kids);
+    node.chosen = () => Array.from(chosen);
+    return node;
+  }
+  // "Browse..." beside a path field, in the program's own window only: the operating system's dialog.
+  function browseButton(input, kind) {
+    const b = el("button", { class: "btn btn-ghost btn-small", type: "button", i18n: "files.browse" });
+    b.addEventListener("click", async () => {
+      try { const r = await api("POST", "native/pick", { kind }); if (r.paths.length) { input.value = r.paths.join("\n"); input.dispatchEvent(new Event("change")); } }
+      catch (e) { fail(e); }
+    });
+    return b;
+  }
+  async function pickPaths(kind) {
+    try { return (await api("POST", "native/pick", { kind })).paths; } catch (e) { fail(e); return []; }
+  }
+  // Files dropped on the program's window arrive with their full paths (ui.window); each page decides what to do.
+  window.addEventListener("geowork-drop", (e) => { if (S.onDrop && Array.isArray(e.detail) && e.detail.length) S.onDrop(e.detail); });
+  // Commands from the program's menus (ui.window).
+  window.GeoWork = { command(name) {
+    if (["overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods"].includes(name)) { location.hash = "#/" + name; return; }
+    if (name === "open_case") { location.hash = "#/cases"; setTimeout(() => { const b = document.querySelector('[data-action="browse-case"]') || document.querySelector('input[aria-label="' + t("cases.path") + '"]'); if (b) (b.click ? b.click() : b.focus()); }, 50); return; }
+    if (name === "theme") { const s = document.getElementById("theme-select"); s.value = s.value === "dark" ? "light" : "dark"; s.dispatchEvent(new Event("change")); return; }
+    if (name === "technical") { const s = document.getElementById("mode-select"); s.value = s.value === "technical" ? "plain" : "technical"; s.dispatchEvent(new Event("change")); }
+  } };
+
+  // ------------------------------------------------------------------ recent cases
+  function recentCases() { try { return JSON.parse(recall("recent") || "[]"); } catch (e) { return []; } }
+  function remember(path, extra) {
+    const list = recentCases(), old = list.find((x) => x.path === path) || { path };
+    store("recent", JSON.stringify([Object.assign(old, extra || {})].concat(list.filter((x) => x.path !== path)).slice(0, 8)));
+  }
+  function forget(path) { store("recent", JSON.stringify(recentCases().filter((x) => x.path !== path))); }
+
+  // ------------------------------------------------------------------ cases: the case workspace (0.12)
+  // Checking a case reads it without changing anything; opening it for work with the person's own key lets
+  // them record in it, each action signed with that key and checked against their roles (UI-08, UI-10).
+  const CASE_TABS = ["summary", "evidence", "analyses", "claims", "people", "history", "export", "dp"];
   function renderCases(main) {
     main.append(...header("cases"));
     const path = el("input", { type: "text", class: "input wide", value: S.casePath, placeholder: t("cases.path_placeholder"), "aria-label": t("cases.path") });
-    const out = el("div", {});
+    const ws = el("div", {});
     const go = el("button", { class: "btn", type: "button", i18n: "cases.inspect" });
-    const run = async () => {
-      S.casePath = path.value; go.disabled = true;
-      try { S.caseResult = await api("POST", "cases/inspect", { path: path.value }); drawCase(out); } catch (e) { fail(e); } finally { go.disabled = false; }
+    const check = async (p) => {
+      if (p !== undefined) path.value = p;
+      S.casePath = path.value.trim(); go.disabled = true;
+      try {
+        S.caseResult = await api("POST", "cases/inspect", { path: S.casePath });
+        if (S.work && S.work.path !== S.caseResult.path) await closeWork();
+        remember(S.caseResult.path, { title: S.caseResult.title });
+        drawWorkspace(ws, recentBox);
+      } catch (e) { fail(e); } finally { go.disabled = false; }
     };
-    go.addEventListener("click", run);
-    path.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
-    const work = el("div", {});
-    main.append(el("div", { class: "card" }, [el("div", { class: "controls" }, [field("cases.path", path), go]), el("p", { class: "muted small", i18n: "cases.readonly" })]),
-      el("div", { class: "spacer" }), work, el("div", { class: "spacer" }), out);
-    drawWork(work, out, () => path.value);
-    if (S.caseResult) drawCase(out);
+    go.addEventListener("click", () => check());
+    path.addEventListener("keydown", (e) => { if (e.key === "Enter") check(); });
+    const controls = [field("cases.path", path), go];
+    if (NATIVE) {
+      const b = el("button", { class: "btn btn-ghost", type: "button", i18n: "files.browse", "data-action": "browse-case" });
+      b.addEventListener("click", async () => { const p = await pickPaths("folder"); if (p.length) check(p[0]); });
+      controls.splice(1, 0, b);
+    }
+    const restore = el("button", { class: "btn btn-ghost btn-small", type: "button", i18n: "restore.open" });
+    restore.addEventListener("click", () => restoreDialog(check));
+    const recentBox = el("div", { class: "recent" });
+    const drawRecent = () => {
+      const list = recentCases();
+      recentBox.replaceChildren(...(list.length ? [el("span", { class: "muted small", i18n: "cases.recent" })].concat(list.map((x) =>
+        el("span", { class: "recent-item" }, [el("button", { class: "linkish", type: "button", title: x.path, text: x.title || x.path, onclick: () => check(x.path) }),
+          el("button", { class: "icon-btn", type: "button", "aria-label": t("cases.forget"), title: t("cases.forget"), text: "×", onclick: () => { forget(x.path); drawRecent(); } })]))) : []));
+    };
+    recentBox.redraw = drawRecent; drawRecent();
+    main.append(el("div", { class: "card" }, [el("div", { class: "controls" }, controls), recentBox,
+      el("div", { class: "btn-row" }, [el("p", { class: "muted small grow", i18n: "cases.readonly" }), restore])]), el("div", { class: "spacer" }), ws);
+    S.onDrop = async (paths) => {
+      if (S.work && S.caseResult && S.work.allowed.includes("ingest")) { S.caseTab = "evidence"; drawWorkspace(ws, recentBox); await ingestPaths(paths, ws, recentBox); }
+      else if (paths.length === 1) check(paths[0]);
+    };
+    if (S.caseResult) drawWorkspace(ws, recentBox);
   }
-
-  // ------------------------------------------------------------------ working on a case (UI-08)
-  // The case is opened with the person's own key; the server records each action under their name and the
-  // ledger checks it against their roles. Passphrases are sent once, to open the case, and cleared here.
-  async function workAct(action, body, work, out, getPath) {
+  async function closeWork() {
+    if (!S.work) return;
+    try { await api("POST", "session/close", { session: S.work.session }); } catch (e) { /* already closed */ }
+    S.work = null;
+  }
+  async function signIn(ws, recentBox) {
+    const r = S.caseResult, prev = recentCases().find((x) => x.path === r.path) || {};
+    const v = await dialog({ title: t("work.open_title", { title: r.title || r.path }), note: t("work.note"), confirm: "work.open", fields: [
+      { name: "file", label: "work.key_file", value: prev.key_file || "", placeholder: "work.key_file_placeholder", browse: "open", note: "work.key_or_store" },
+      { name: "user", label: "work.user_id", value: prev.user || "", placeholder: "work.user_placeholder" },
+      { name: "kid", label: "work.keyring_id", value: prev.keyring_id || "" },
+      { name: "pass", label: "work.passphrase", type: "password" },
+      { name: "vpass", label: "work.vault_passphrase", type: "password", note: "work.vault_note" }],
+      check: (x) => (!x.kid.trim() && !(x.file.trim() && x.user.trim()) ? t("work.key_needed") : null) });
+    if (!v) return;
+    const key = v.kid.trim() ? { keyring_id: v.kid.trim(), passphrase: v.pass } : { file: v.file.trim(), user_id: v.user.trim(), passphrase: v.pass };
+    try {
+      const o = await api("POST", "session/open", { path: r.path, key, vault_passphrase: v.vpass });
+      S.work = { session: o.session, user: o.user_id, roles: o.roles, allowed: o.allowed, path: o.path, title: o.title };
+      remember(o.path, { title: o.title, user: o.user_id, key_file: v.kid.trim() ? "" : v.file.trim(), keyring_id: v.kid.trim() });
+      const st = await api("POST", "session/state", { session: o.session });
+      S.caseResult = st.state; drawWorkspace(ws, recentBox);
+    } catch (e) { fail(e); }
+  }
+  // Record an action in the open case; the server checks the person's roles and returns the case's new state.
+  async function act(action, body, ws, recentBox, quiet) {
     try {
       const r = await api("POST", "session/" + action, Object.assign({ session: S.work.session }, body));
       Object.assign(S.work, { roles: r.roles, allowed: r.allowed });
-      S.caseResult = r.state; drawCase(out); drawWork(work, out, getPath);
-      toast(t("work.done"));
+      S.caseResult = r.state; drawWorkspace(ws, recentBox);
+      if (!quiet) toast(t("work.done"));
       return r.result;
     } catch (e) {
-      if (e.code === "session_unknown") { S.work = null; drawWork(work, out, getPath); }
+      if (e.code === "session_unknown") { S.work = null; drawWorkspace(ws, recentBox); }
       fail(e); return null;
     }
   }
-  function drawWork(work, out, getPath) {
-    const W = S.work;
-    if (!W) {
-      const src = select([["file", "work.key_file"], ["keyring", "work.key_keyring"]], "file");
-      const file = el("input", { type: "text", class: "input wide", placeholder: t("work.key_file_placeholder"), "aria-label": t("work.key_file") });
-      const user = el("input", { type: "text", class: "input", placeholder: "u_…", "aria-label": t("work.user_id") });
-      const kid = el("input", { type: "text", class: "input", "aria-label": t("work.keyring_id") });
-      const pass = el("input", { type: "password", class: "input", autocomplete: "off", "aria-label": t("work.passphrase") });
-      const vpass = el("input", { type: "password", class: "input", autocomplete: "off", "aria-label": t("work.vault_passphrase") });
-      const fileRow = el("div", { class: "pair" }, [field("work.key_file", file), field("work.user_id", user)]);
-      const ringRow = el("div", { class: "pair", hidden: true }, [field("work.keyring_id", kid)]);
-      src.addEventListener("change", () => { fileRow.hidden = src.value !== "file"; ringRow.hidden = src.value !== "keyring"; });
-      const go = el("button", { class: "btn", type: "button", i18n: "work.open" });
-      go.addEventListener("click", async () => {
-        go.disabled = true;
-        const key = src.value === "file" ? { file: file.value, user_id: user.value, passphrase: pass.value } : { keyring_id: kid.value, passphrase: pass.value };
-        try {
-          const r = await api("POST", "session/open", { path: getPath(), key, vault_passphrase: vpass.value });
-          S.work = { session: r.session, user: r.user_id, roles: r.roles, allowed: r.allowed, path: r.path };
-          const st = await api("POST", "session/state", { session: r.session });
-          S.caseResult = st.state; drawCase(out); drawWork(work, out, getPath);
-        } catch (e) { fail(e); } finally { pass.value = ""; vpass.value = ""; go.disabled = false; }
-      });
-      work.replaceChildren(el("div", { class: "card" }, [el("h2", { i18n: "work.title" }), el("p", { class: "muted small", i18n: "work.note" }),
-        el("div", { class: "pair" }, [field("work.key_source", src), field("work.passphrase", pass), field("work.vault_passphrase", vpass, "work.vault_note")]),
-        fileRow, ringRow, go]));
-      return;
+  async function ingestPaths(paths, ws, recentBox) {
+    const bar = document.querySelector(".ingest-progress");
+    let done = 0, added = 0;
+    for (const p of paths) {
+      if (bar) { bar.hidden = false; bar.querySelector("progress").value = done / paths.length; bar.querySelector("span").textContent = t("evidence.adding", { n: done + 1, total: paths.length }); }
+      try {
+        const r = await api("POST", "session/ingest", { session: S.work.session, paths: [p] });
+        added += r.result.added.length; S.caseResult = r.state;
+      } catch (e) { fail(e); }
+      done += 1;
     }
-    const can = (a) => W.allowed.includes(a);
-    const act = (action, body) => workAct(action, body, work, out, getPath);
-    const close = el("button", { class: "btn btn-ghost", type: "button", i18n: "work.close", onclick: async () => {
-      try { await api("POST", "session/close", { session: W.session }); } catch (e) { /* already closed */ }
-      S.work = null; drawWork(work, out, getPath); } });
-    const kids = [el("h2", { i18n: "work.title" }),
-      el("p", {}, [t("work.as", { user: W.user, roles: W.roles.map((r) => t("role." + r)).join(", ") }), " ", close]),
-      el("p", { class: "muted small mono break", text: W.path })];
-    const just = () => window.prompt(t("work.justification_prompt")) || "";
-    if (can("note")) {
-      const txt = el("textarea", { class: "input wide", rows: "2", "aria-label": t("work.note_text") });
-      kids.push(el("h3", { i18n: "work.note_title" }), txt, el("div", { class: "btn-row" }, [
-        el("button", { class: "btn", type: "button", i18n: "work.note_add", onclick: () => act("note", { text: txt.value }) }),
-        el("button", { class: "btn btn-ghost", type: "button", i18n: "work.checkpoint", onclick: () => act("checkpoint", {}) })]));
+    S.caseTab = "evidence"; drawWorkspace(ws, recentBox);
+    toast(t("evidence.added", { n: added }));
+  }
+  function restoreDialog(check) {
+    dialog({ title: t("restore.title"), note: t("restore.note"), confirm: "restore.go", fields: [
+      { name: "backup", label: "restore.backup", required: true, browse: "open" },
+      { name: "dest", label: "restore.dest", required: true, browse: "folder", note: "restore.dest_note" },
+      { name: "pass", label: "restore.passphrase", type: "password", required: true },
+      { name: "vpass", label: "work.vault_passphrase", type: "password", note: "work.vault_note" }] }).then(async (v) => {
+      if (!v) return;
+      try {
+        const r = await api("POST", "cases/restore", { backup: v.backup, dest: v.dest, passphrase: v.pass, vault_passphrase: v.vpass });
+        toast(t("restore.done", { outcome: t("outcome." + String(r.outcome).toLowerCase()) }));
+        check(r.path);
+      } catch (e) { fail(e); }
+    });
+  }
+  function roleChips(roles) { return el("span", { class: "chips" }, roles.map((x) => el("span", { class: "chip neutral", text: t("role." + x) }))); }
+  function drawWorkspace(ws, recentBox) {
+    if (recentBox && recentBox.redraw) recentBox.redraw();
+    const r = S.caseResult, W = S.work && S.work.path === r.path ? S.work : null;
+    const can = (a) => !!W && W.allowed.includes(a);
+    const redraw = () => drawWorkspace(ws, recentBox);
+    const doAct = (a, b, quiet) => act(a, b, ws, recentBox, quiet);
+    const outcome = String(r.outcome).toLowerCase(), cls = { pass: "ok", warn: "warn", fail: "fail" }[outcome] || "warn";
+    // the case header: what case, is it intact, who is working on it
+    const who = W ? el("div", { class: "case-who" }, [el("span", { class: "muted small", text: t("work.as_short") }), el("strong", { text: W.user }), roleChips(W.roles),
+      el("button", { class: "btn btn-ghost btn-small", type: "button", i18n: "work.close", onclick: async () => { await closeWork(); redraw(); } })])
+      : el("div", { class: "case-who" }, [el("button", { class: "btn", type: "button", i18n: "work.open", onclick: () => signIn(ws, recentBox) })]);
+    const head = el("div", { class: "card case-head" }, [el("div", { class: "case-id" }, [
+      el("h2", { class: "case-title", text: r.title || t("cases.untitled") }),
+      el("div", { class: "btn-row" }, [el("span", { class: "chip " + cls, text: t("outcome." + outcome) }), r.vault_locked ? el("span", { class: "chip warn", i18n: "cases.locked" }) : null,
+        el("span", { class: "muted small mono break", text: r.path })])]), who]);
+    // tabs
+    const tabs = CASE_TABS.filter((x) => x !== "dp" || can("data_protection"));
+    if (!tabs.includes(S.caseTab)) S.caseTab = "summary";
+    const counts = { evidence: r.objects.length, claims: (r.claims || []).length, people: (r.members || []).length, history: (r.history || []).length,
+      analyses: r.objects.filter((o) => String(o.roles).includes("model_run")).length };
+    const bar = el("div", { class: "tabs", role: "tablist", "aria-label": t("cases.sections") }, tabs.map((x) => {
+      const b = el("button", { class: "tab" + (x === S.caseTab ? " active" : ""), type: "button", role: "tab", "aria-selected": x === S.caseTab ? "true" : "false", "data-tab": x },
+        [el("span", { text: t("tab." + x) }), counts[x] !== undefined ? el("span", { class: "tab-count", text: String(counts[x]) }) : null]);
+      b.addEventListener("click", () => { S.caseTab = x; redraw(); });
+      return b;
+    }));
+    bar.addEventListener("keydown", (e) => {        // arrow keys move between tabs, as in a native tab control
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      const i = tabs.indexOf(S.caseTab) + (e.key === "ArrowRight" ? 1 : -1);
+      S.caseTab = tabs[(i + tabs.length) % tabs.length]; redraw();
+      const n = ws.querySelector('.tab[data-tab="' + S.caseTab + '"]'); if (n) n.focus();
+    });
+    const panel = el("div", { class: "tab-panel", role: "tabpanel" });
+    ({ summary: panelSummary, evidence: panelEvidence, analyses: panelAnalyses, claims: panelClaims, people: panelPeople, history: panelHistory,
+      export: panelExport, dp: panelDP })[S.caseTab](panel, r, W, can, doAct, redraw, ws, recentBox);
+    ws.replaceChildren(head, bar, panel);
+  }
+  function panelSummary(panel, r) {
+    panel.append(el("div", { class: "card" }, [el("h2", { i18n: "cases.verification" }),
+      r.findings.length ? el("ul", { class: "issues" }, r.findings.map((f) => el("li", {}, [el("span", { class: "lvl " + f.level.toLowerCase(), text: f.level }),
+        el("span", { text: (f.seq !== null ? "#" + f.seq + "  " : "") + f.code + ": " + f.message })]))) : el("p", { class: "ok-text", i18n: "cases.no_findings" })]),
+      el("div", { class: "spacer" }), claimsMapCard(r.claims_map || { nodes: [], edges: [] }));
+  }
+  function panelEvidence(panel, r, W, can, doAct, redraw, ws, recentBox) {
+    const tools = [];
+    if (can("ingest")) {
+      if (NATIVE) {
+        tools.push(el("button", { class: "btn", type: "button", i18n: "evidence.add_files", onclick: async () => { const p = await pickPaths("open_many"); if (p.length) ingestPaths(p, ws, recentBox); } }),
+          el("button", { class: "btn btn-ghost", type: "button", i18n: "evidence.add_folder", onclick: async () => { const p = await pickPaths("folder"); if (p.length) ingestPaths(p, ws, recentBox); } }));
+      } else {
+        const p = el("textarea", { class: "input wide", rows: "2", placeholder: t("evidence.path_placeholder"), "aria-label": t("evidence.path") });
+        tools.push(field("evidence.path", p), el("button", { class: "btn", type: "button", i18n: "evidence.add", onclick: () => { const v = p.value.split("\n").map((x) => x.trim()).filter(Boolean); if (v.length) ingestPaths(v, ws, recentBox); } }));
+      }
     }
+    const prog = el("div", { class: "ingest-progress", hidden: true }, [el("progress", { max: "1", value: "0" }), el("span", { class: "small muted" })]);
+    panel.append(el("div", { class: "card" }, [el("h2", { i18n: "tab.evidence" }),
+      can("ingest") ? el("p", { class: "muted small", i18n: NATIVE ? "evidence.note_native" : "evidence.note_browser" }) : el("p", { class: "muted small", i18n: W ? "evidence.no_role" : "evidence.open_to_add" }),
+      tools.length ? el("div", { class: "controls" }, tools) : null, prog,
+      r.inventory_error ? el("p", { class: "err-text", text: r.inventory_error }) : null,
+      dataTable([{ key: "col.names", get: (o) => o.names || "", cls: "break" }, { key: "col.sha256", cls: "mono", get: (o) => o.sha256.slice(0, 16), sortValue: (o) => o.sha256 },
+        { key: "col.roles", id: "roles" }, { key: "col.methods", id: "methods" }, { key: "col.status", id: "status" }, { key: "col.integrity", id: "integrity" },
+        { key: "col.derivations", num: true, id: "derivations", sortValue: (o) => Number(o.derivations) }, { key: "col.last_use", id: "last_use_utc" }], r.objects)]));
+  }
+  function panelAnalyses(panel, r, W, can, doAct) {
+    const runs = r.objects.filter((o) => String(o.roles).includes("model_run"));
+    const kids = [el("h2", { i18n: "tab.analyses" }), el("p", { class: "muted small", i18n: "analyses.note" })];
+    if (can("analyse")) {
+      const cands = r.objects.filter((o) => o.status === "live" && /\.json$/i.test(o.names || "") && String(o.roles).includes("original"));
+      if (cands.length) {
+        const pick = el("select", { class: "select", "aria-label": t("analyses.scenario") }, cands.map((o) => el("option", { value: o.sha256, text: (o.names || "") + " · " + o.sha256.slice(0, 12) })));
+        const go = el("button", { class: "btn", type: "button", i18n: "analyses.run" });
+        go.addEventListener("click", async () => {
+          const why = await reason("analyses.run"); if (why === null) return;
+          go.disabled = true; go.classList.add("busy");
+          const res = await doAct("analyse", { sha256: pick.value, justification: why }, true);
+          if (res) toast(t("analyses.done", { run: res.model_run }));
+        });
+        kids.push(el("div", { class: "controls" }, [field("analyses.scenario", pick), go]));
+      } else kids.push(el("p", { class: "muted", i18n: "analyses.none_to_run" }));
+    }
+    kids.push(runs.length ? dataTable([{ key: "col.sha256", cls: "mono", get: (o) => o.sha256.slice(0, 16) }, { key: "col.derivations", num: true, id: "derivations" },
+      { key: "col.last_use", id: "last_use_utc" }], runs, { filter: false }) : el("p", { class: "muted", i18n: "analyses.none" }));
+    panel.append(el("div", { class: "card" }, kids));
+  }
+  function panelClaims(panel, r, W, can, doAct) {
     if (can("claim")) {
       const stmt = el("textarea", { class: "input wide", rows: "2", "aria-label": t("work.statement") });
       const band = select(["remote", "unlikely", "realistic_possibility", "likely", "highly_likely", "almost_certain"].map((b) => [b, "band." + b]), "likely");
       const runs = el("select", { class: "select", multiple: true, size: "3", "aria-label": t("work.runs") });
-      api("POST", "session/runs", { session: W.session }).then((r) => r.result.runs.forEach((id) => runs.appendChild(el("option", { value: id, text: id })))).catch(fail);
-      kids.push(el("h3", { i18n: "work.claim_title" }), field("work.statement", stmt), el("div", { class: "pair" }, [field("work.band", band), field("work.runs", runs, "work.runs_note")]),
-        el("button", { class: "btn", type: "button", i18n: "work.claim_add", onclick: () => act("claim.create",
-          { statement: stmt.value, band: band.value, runs: Array.from(runs.selectedOptions).map((o) => o.value), justification: just() }) }));
+      api("POST", "session/runs", { session: W.session }).then((x) => x.result.runs.forEach((id) => runs.appendChild(el("option", { value: id, text: id })))).catch(fail);
+      const add = el("button", { class: "btn", type: "button", i18n: "work.claim_add" });
+      add.addEventListener("click", async () => {
+        const why = await reason("work.claim_add"); if (why === null) return;
+        doAct("claim.create", { statement: stmt.value, band: band.value, runs: Array.from(runs.selectedOptions).map((o) => o.value), justification: why });
+      });
+      panel.append(el("div", { class: "card" }, [el("h2", { i18n: "work.claim_title" }), field("work.statement", stmt),
+        el("div", { class: "pair" }, [field("work.band", band), field("work.runs", runs, "work.runs_note")]), add]), el("div", { class: "spacer" }));
     }
-    const claims = (S.caseResult && S.caseResult.claims) || [];
-    const rows = [];
-    claims.forEach((c) => {
+    const actions = (c) => {
+      if (!W) return [];
       const btns = [];
+      const btn = (key, fn) => el("button", { class: "btn btn-ghost btn-small", type: "button", i18n: key, onclick: fn });
       if (c.status === "draft" && can("claim")) {
-        btns.push(el("button", { class: "btn btn-ghost", type: "button", i18n: "work.submit", onclick: () => act("claim.submit", { claim: c.lineage, justification: just() }) }));
-        btns.push(el("button", { class: "btn btn-ghost", type: "button", i18n: "work.withdraw", onclick: () => { const why = window.prompt(t("work.withdraw_prompt")); if (why) act("claim.withdraw", { claim: c.lineage, reason: why }); } }));
+        btns.push(btn("work.submit", async () => { const why = await reason("work.submit"); if (why !== null) doAct("claim.submit", { claim: c.lineage, justification: why }); }));
+        btns.push(btn("work.withdraw", async () => { const why = await reason("work.withdraw_prompt", true); if (why) doAct("claim.withdraw", { claim: c.lineage, reason: why }); }));
       }
       if (c.status === "under_review" && can("review") && c.author !== W.user) {
-        const outcome = select([["approved", "review.approved"], ["changes_requested", "review.changes_requested"], ["rejected", "review.rejected"]], "approved");
-        const ch = el("input", { type: "text", class: "input", placeholder: t("work.challenge"), "aria-label": t("work.challenge") });
-        btns.push(outcome, ch, el("button", { class: "btn btn-ghost", type: "button", i18n: "work.review", onclick: () => act("review", { claim: c.lineage, outcome: outcome.value, challenge: ch.value, justification: just() }) }));
+        btns.push(btn("work.review", async () => {
+          const v = await dialog({ title: t("work.review"), note: c.statement, confirm: "dlg.record", fields: [
+            { name: "outcome", label: "col.outcome", type: "select", value: "approved", options: [["approved", "review.approved"], ["changes_requested", "review.changes_requested"], ["rejected", "review.rejected"]] },
+            { name: "challenge", label: "work.challenge", type: "textarea", note: "work.challenge_note" },
+            { name: "why", label: "work.justification", type: "textarea" }],
+            check: (x) => (x.outcome !== "approved" && !x.challenge.trim() ? t("error.challenge_missing") : null) });
+          if (v) doAct("review", { claim: c.lineage, outcome: v.outcome, challenge: v.challenge, justification: v.why });
+        }));
       }
       // the ledger's rule (reason.review.finalise): an approval of the current version by someone other than
       // the author, no rejection, and the person finalising is the author or a case lead but not the approver
@@ -959,40 +1228,139 @@
       const finalisable = approvers.length && !cur.some((v) => v.outcome === "rejected") && approvers[approvers.length - 1] !== W.user
         && (c.author === W.user || W.roles.includes("case_lead"));
       if (c.status === "under_review" && can("finalise") && finalisable) {
-        btns.push(el("button", { class: "btn btn-ghost", type: "button", i18n: "work.finalise", onclick: () => act("finalise", { claim: c.lineage, justification: just() }) }));
+        btns.push(btn("work.finalise", async () => { const why = await reason("work.finalise"); if (why !== null) doAct("finalise", { claim: c.lineage, justification: why }); }));
       }
       if (can("respond") && c.author === W.user) {
-        c.reviews.filter((v) => v.outcome !== "approved" && !v.response).forEach((v) => btns.push(el("button", { class: "btn btn-ghost", type: "button", text: t("work.respond", { who: v.reviewer }),
-          onclick: () => { const ans = window.prompt(t("work.respond_prompt") + "\n\n" + v.challenge); if (ans) act("review.respond", { review: v.id, response: ans }); } })));
+        c.reviews.filter((v) => v.outcome !== "approved" && !v.response).forEach((v) => btns.push(el("button", { class: "btn btn-ghost btn-small", type: "button", text: t("work.respond", { who: v.reviewer }),
+          onclick: async () => { const a = await dialog({ title: t("work.respond", { who: v.reviewer }), note: v.challenge, confirm: "dlg.record",
+            fields: [{ name: "response", label: "work.response", type: "textarea", required: true }] }); if (a) doAct("review.respond", { review: v.id, response: a.response }); } })));
       }
-      if (btns.length) rows.push(el("div", { class: "claim" }, [el("p", { class: "small", text: c.statement }), el("div", { class: "btn-row" }, btns)]));
-    });
-    if (rows.length) kids.push(el("h3", { i18n: "work.claims_title" }), ...rows);
+      return btns;
+    };
+    panel.append(claimsCard(r, actions));
+  }
+  function panelPeople(panel, r, W, can, doAct) {
+    const roleOpts = ["case_lead", "investigator", "reviewer", "auditor", "read_only"].map((x) => [x, "role." + x]);
+    const tools = [];
+    if (can("manage_people")) {
+      tools.push(el("button", { class: "btn btn-small", type: "button", i18n: "people.add", onclick: async () => {
+        const v = await dialog({ title: t("people.add"), note: t("people.add_note"), confirm: "people.add", fields: [
+          { name: "user_id", label: "people.user_id", required: true, placeholder: "work.user_placeholder" },
+          { name: "display_name", label: "people.name", required: true },
+          { name: "public_key", label: "people.public_key", required: true, note: "people.public_key_note" },
+          { name: "roles", label: "people.roles", type: "checks", options: roleOpts, value: ["investigator", "reviewer"], required: true },
+          { name: "why", label: "work.justification", type: "textarea", required: true }] });
+        if (v) doAct("member.add", { user_id: v.user_id.trim(), display_name: v.display_name.trim(), public_key: v.public_key.trim(), roles: v.roles, justification: v.why });
+      } }));
+    }
+    const cols = [{ key: "people.user_id", id: "user_id", cls: "mono" }, { key: "people.name", id: "display_name" },
+      { key: "people.roles", get: (m) => m.roles.map((x) => t("role." + x)).join(", "), render: (m) => roleChips(m.roles) },
+      { key: "people.keys", get: (m) => (m.live ? t("people.live") : t("people.revoked")), render: (m) => el("span", { class: "chip " + (m.live ? "ok" : "fail"), text: m.live ? t("people.live") : t("people.revoked") }) }];
+    if (can("manage_people")) cols.push({ key: "people.manage", get: () => "", render: (m) => el("span", { class: "btn-row" }, [
+      el("button", { class: "btn btn-ghost btn-small", type: "button", i18n: "people.change_roles", onclick: async () => {
+        const v = await dialog({ title: t("people.change_roles") + ": " + m.user_id, confirm: "dlg.record", fields: [
+          { name: "roles", label: "people.roles", type: "checks", options: roleOpts, value: m.roles, required: true },
+          { name: "why", label: "work.justification", type: "textarea", required: true }] });
+        if (v) doAct("member.roles", { user_id: m.user_id, roles: v.roles, justification: v.why });
+      } }),
+      m.keys.some((k) => k.live) && m.user_id !== W.user ? el("button", { class: "btn btn-ghost btn-small", type: "button", i18n: "people.revoke", onclick: async () => {
+        const live = m.keys.filter((k) => k.live);
+        const v = await dialog({ title: t("people.revoke") + ": " + m.user_id, note: t("people.revoke_note"), confirm: "people.revoke", danger: true, fields: [
+          { name: "key_id", label: "people.key", type: "select", options: live.map((k) => [k.key_id, k.key_id]), value: live[0].key_id },
+          { name: "reason", label: "people.revoke_reason", type: "select", value: "user_left", options: [["user_left", "people.reason_user_left"], ["compromised", "people.reason_compromised"], ["superseded", "people.reason_superseded"], ["other", "people.reason_other"]] },
+          { name: "why", label: "work.justification", type: "textarea", required: true }] });
+        if (v) doAct("member.revoke", { key_id: v.key_id, reason: v.reason, justification: v.why });
+      } }) : null]) });
+    panel.append(el("div", { class: "card" }, [el("h2", { i18n: "tab.people" }), el("p", { class: "muted small", i18n: "people.note" }),
+      dataTable(cols, r.members || [], { tools })]));
+  }
+  function panelHistory(panel, r) {
+    const types = Array.from(new Set((r.history || []).map((h) => h.type))).sort();
+    const pick = el("select", { class: "select select-small", "aria-label": t("history.type") }, [el("option", { value: "", text: t("history.all_types") })].concat(types.map((x) => el("option", { value: x, text: x }))));
+    const box = el("div", {});
+    const draw = () => box.replaceChildren(dataTable([{ key: "history.seq", num: true, id: "seq", sortValue: (h) => h.seq }, { key: "history.time", id: "time", cls: "mono" },
+      { key: "history.type", id: "type" }, { key: "history.user", id: "user", cls: "mono" }, { key: "history.detail", id: "detail", cls: "break" },
+      { key: "history.why", id: "justification", cls: "break" }], (r.history || []).filter((h) => !pick.value || h.type === pick.value), { sort: 0, dir: -1, tools: [pick] }));
+    pick.addEventListener("change", draw); draw();
+    panel.append(el("div", { class: "card" }, [el("h2", { i18n: "tab.history" }), el("p", { class: "muted small", i18n: "history.note" }), box]));
+  }
+  function panelExport(panel, r, W, can, doAct) {
     if (can("export")) {
       const dest = el("input", { type: "text", class: "input wide", placeholder: t("work.export_placeholder"), "aria-label": t("work.export_folder") });
       const prof = select([["standard", "work.profile_standard"], ["disclosure", "work.profile_disclosure"], ["my_s90a", "work.profile_my_s90a"], ["tribunal", "work.profile_tribunal"]], "standard");
-      kids.push(el("h3", { i18n: "work.export_title" }), el("div", { class: "pair" }, [field("work.export_folder", dest, "work.export_note"), field("work.profile", prof)]),
-        el("button", { class: "btn", type: "button", i18n: "work.export", onclick: () => act("export", { out: dest.value, profile: prof.value, justification: just() }) }));
+      const fld = field("work.export_folder", dest, "work.export_note");
+      if (NATIVE) fld.appendChild(browseButton(dest, "folder"));
+      panel.append(el("div", { class: "card" }, [el("h2", { i18n: "work.export_title" }), el("div", { class: "pair" }, [fld, field("work.profile", prof)]),
+        el("button", { class: "btn", type: "button", i18n: "work.export", onclick: async () => { const why = await reason("work.export"); if (why !== null) doAct("export", { out: dest.value, profile: prof.value, justification: why }); } })]),
+        el("div", { class: "spacer" }));
     }
-    work.replaceChildren(el("div", { class: "card" }, kids));
+    if (can("backup")) {
+      panel.append(el("div", { class: "card" }, [el("h2", { i18n: "backup.title" }), el("p", { class: "muted small", i18n: "backup.note" }),
+        el("button", { class: "btn btn-ghost", type: "button", i18n: "backup.make", onclick: async () => {
+          const v = await dialog({ title: t("backup.title"), note: t("backup.note"), confirm: "backup.make", fields: [
+            { name: "out", label: "backup.file", required: true, browse: "save", placeholder: "backup.file_placeholder" },
+            { name: "pass", label: "backup.passphrase", type: "password", required: true, note: "backup.passphrase_note" },
+            { name: "pass2", label: "backup.passphrase_again", type: "password", required: true }],
+            check: (x) => (x.pass !== x.pass2 ? t("backup.mismatch") : x.pass.length < 12 ? t("error.passphrase_short") : null) });
+          if (!v) return;
+          const res = await doAct("backup", { out: v.out, passphrase: v.pass }, true);
+          if (res) toast(t("backup.done", { path: res.path }));
+        } })]), el("div", { class: "spacer" }));
+    }
+    if (can("report")) {
+      panel.append(el("div", { class: "card" }, [el("h2", { i18n: "report.record_title" }), el("p", { class: "muted small", i18n: "report.record_note" }),
+        el("button", { class: "btn btn-ghost", type: "button", i18n: "report.record", onclick: async () => {
+          const why = await reason("report.record"); if (why === null) return;
+          const res = await doAct("report", { justification: why }, true);
+          if (res) { download("case_report_" + res.seq + ".html", res.html, "text/html"); toast(t("report.recorded", { seq: res.seq })); }
+        } })]), el("div", { class: "spacer" }));
+    }
+    panel.append(reportCard(r.path));
   }
-  function drawCase(out) {
-    const r = S.caseResult, outcome = String(r.outcome).toLowerCase(), cls = { pass: "ok", warn: "warn", fail: "fail" }[outcome] || "warn";
-    out.replaceChildren(
-      el("div", { class: "card" }, [el("h2", {}, [t("cases.outcome") + " ", el("span", { class: "chip " + cls, text: t("outcome." + outcome) })]),
-        el("p", { class: "mono small break", text: r.path }),
-        r.findings.length ? el("ul", { class: "issues" }, r.findings.map((f) => el("li", {}, [el("span", { class: "lvl " + f.level.toLowerCase(), text: f.level }),
-          el("span", { text: (f.seq !== null ? "#" + f.seq + "  " : "") + f.code + ": " + f.message })]))) : el("p", { class: "ok-text", i18n: "cases.no_findings" })]),
-      el("div", { class: "spacer" }),
-      el("div", { class: "card" }, [el("h2", { i18n: "cases.objects" }), r.inventory_error ? el("p", { class: "err-text", text: r.inventory_error }) : null,
-        table([{ key: "col.sha256", cls: "mono", get: (o) => o.sha256.slice(0, 16) }, { key: "col.status", id: "status" }, { key: "col.integrity", id: "integrity" },
-          { key: "col.names", id: "names" }, { key: "col.methods", id: "methods" }, { key: "col.roles", id: "roles" }, { key: "col.views", num: true, id: "views" },
-          { key: "col.derivations", num: true, id: "derivations" }, { key: "col.exports", num: true, id: "exports" }, { key: "col.last_use", id: "last_use_utc" }], r.objects)]),
-      el("div", { class: "spacer" }), claimsCard(r), el("div", { class: "spacer" }), claimsMapCard(r.claims_map || { nodes: [], edges: [] }),
-      el("div", { class: "spacer" }), reportCard(r.path));
+  function panelDP(panel, r, W, can, doAct) {
+    const box = el("div", {}, [el("p", { class: "muted", i18n: "common.loading" })]);
+    panel.append(box);
+    api("POST", "session/dp.state", { session: W.session }).then((x) => {
+      const st = x.result, lb = st.lawful_basis || {};
+      const restricted = new Set(st.restricted);
+      const cards = [];
+      cards.push(el("div", { class: "card" }, [el("h2", { i18n: "dp.basis_title" }),
+        st.lawful_basis ? el("dl", { class: "small" }, ["controller", "regime", "basis", "purpose", "special_categories"].flatMap((k) => [el("dt", { i18n: "dp." + k }), el("dd", { text: lb[k] || "-" })]))
+          : el("p", { class: "muted", i18n: "dp.basis_none" }),
+        el("button", { class: "btn btn-ghost btn-small", type: "button", i18n: st.lawful_basis ? "dp.basis_change" : "dp.basis_record", onclick: async () => {
+          const v = await dialog({ title: t("dp.basis_title"), confirm: "dlg.record", fields: ["controller", "regime", "basis", "purpose"].map((k) => ({ name: k, label: "dp." + k, required: true, value: lb[k] || "" }))
+            .concat([{ name: "special_categories", label: "dp.special_categories", value: lb.special_categories || "" }, { name: "why", label: "work.justification", type: "textarea" }]) });
+          if (v) doAct("dp.lawful_basis", Object.assign({}, v, { justification: v.why }));
+        } })]));
+      const live = r.objects.filter((o) => o.status === "live");
+      const restrictTable = dataTable([{ key: "col.names", get: (o) => o.names || "" }, { key: "col.sha256", cls: "mono", get: (o) => o.sha256.slice(0, 16) },
+        { key: "col.roles", id: "roles" }, { key: "dp.restricted", get: (o) => (restricted.has(o.sha256) ? t("common.yes") : t("common.no")) }], live, { select: (o) => o.sha256 });
+      cards.push(el("div", { class: "spacer" }), el("div", { class: "card" }, [el("h2", { i18n: "dp.restrict_title" }), el("p", { class: "muted small", i18n: "dp.restrict_note" }), restrictTable,
+        el("button", { class: "btn btn-ghost", type: "button", i18n: "dp.restrict", onclick: async () => {
+          const chosen = restrictTable.chosen().filter((s) => !restricted.has(s));
+          if (!chosen.length) { toast(t("dp.choose_first")); return; }
+          const why = await reason("dp.restrict", true); if (why) doAct("dp.restrict", { objects: chosen, justification: why });
+        } })]));
+      cards.push(el("div", { class: "spacer" }), el("div", { class: "card" }, [el("h2", { i18n: "dp.retention_title" }), el("p", { class: "muted small", i18n: "dp.retention_note" }),
+        el("button", { class: "btn btn-ghost btn-small", type: "button", i18n: "dp.retention_set", onclick: async () => {
+          const v = await dialog({ title: t("dp.retention_title"), confirm: "dlg.record", fields: [
+            { name: "role", label: "col.roles", value: "original", required: true, note: "dp.retention_role_note" },
+            { name: "days", label: "dp.keep_days", type: "number", value: "365", required: true },
+            { name: "basis", label: "dp.retention_basis", required: true },
+            { name: "why", label: "work.justification", type: "textarea", required: true }],
+            check: (x) => (!(Number(x.days) >= 1) ? t("dp.days_invalid") : null) });
+          if (v) doAct("dp.retention", { rules: [{ role: v.role.trim(), keep_days: Math.floor(Number(v.days)), basis: v.basis.trim() }], justification: v.why });
+        } }),
+        st.due.length ? el("div", {}, [el("p", { class: "warn-text", text: t("dp.due", { n: st.due.length }) }),
+          el("button", { class: "btn btn-danger", type: "button", i18n: "dp.apply", onclick: async () => {
+            const v = await dialog({ title: t("dp.apply"), note: t("dp.apply_note", { n: st.due.length }), confirm: "dp.apply", danger: true, fields: [] });
+            if (v) doAct("dp.apply_retention", {});
+          } })]) : el("p", { class: "ok-text small", i18n: "dp.none_due" })]));
+      box.replaceChildren(...cards);
+    }).catch(fail);
   }
   // Claims and their review history (REASON-01, REVIEW-01), read-only.
-  function claimsCard(r) {
+  function claimsCard(r, actions) {
     const claims = r.claims || [];
     const kids = [el("h2", { i18n: "cases.claims" }), el("p", { class: "muted small", i18n: "cases.claims_note" })];
     if (r.vault_locked) kids.push(el("p", { class: "muted", i18n: "error.vault_locked" }));
@@ -1006,7 +1374,8 @@
         el("p", { text: c.statement }),
         el("p", { class: "muted small mono", text: c.lineage.slice(0, 16) + " · " + t("cases.versions", { n: c.versions }) + " · " + c.author + " · #" + c.seq }),
         c.reviews.length ? table([{ key: "col.reviewer", id: "reviewer" }, { key: "col.outcome", get: (v) => t("review." + v.outcome) },
-          { key: "col.challenge", id: "challenge" }, { key: "col.response", get: (v) => v.response || "" }], c.reviews) : null]));
+          { key: "col.challenge", id: "challenge" }, { key: "col.response", get: (v) => v.response || "" }], c.reviews) : null,
+        (() => { const b = actions ? actions(c) : []; return b.length ? el("div", { class: "btn-row claim-actions" }, b) : null; })()]));
     });
     return el("div", { class: "card" }, kids);
   }
@@ -1031,7 +1400,7 @@
       const b = svg("text", { x: x + 6, y: y + 32, class: "mono" }); b.textContent = (["claim", "review", "model_run"].includes(n.kind) ? "" : String(n.label).slice(0, 16) + " · ") + n.id.slice(0, 8);
       g.append(a, b); root.appendChild(g);
     });
-    card.appendChild(el("div", { class: "table-wrap" }, [root]));
+    card.appendChild(el("div", { class: "table-wrap", tabindex: "0" }, [root]));
     return card;
   }
   // The case report (REPORT-01): preview in the page, download as Markdown or HTML.
@@ -1069,7 +1438,7 @@
       if (line.startsWith("|")) {
         const cells = line.split("|").slice(1, -1).map((x) => x.trim());
         if (cells.every((x) => /^:?-+:?$/.test(x))) continue;
-        if (!tbl) { tbl = el("table"); box.appendChild(el("div", { class: "table-wrap" }, [tbl])); tbl.appendChild(el("tr", {}, cells.map((x) => el("th", {}, [inline(x)])))); }
+        if (!tbl) { tbl = el("table"); box.appendChild(el("div", { class: "table-wrap", tabindex: "0" }, [tbl])); tbl.appendChild(el("tr", {}, cells.map((x) => el("th", {}, [inline(x)])))); }
         else tbl.appendChild(el("tr", {}, cells.map((x) => el("td", {}, [inline(x)]))));
         continue;
       }
@@ -1105,7 +1474,7 @@
     if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (themeSel.value === "system") render(); });
     locSel.addEventListener("change", async () => { try { await loadLocale(locSel.value); render(); } catch (e) { fail(e); } });
     document.getElementById("quit-btn").addEventListener("click", async () => {
-      if (!window.confirm(t("top.quit_confirm"))) return;
+      if (!(await dialog({ title: t("top.quit"), note: t("top.quit_confirm"), confirm: "top.quit", fields: [] }))) return;
       try { await api("POST", "quit"); } catch (e) { /* the server is stopping */ }
       document.getElementById("main").replaceChildren(el("div", { class: "card empty", i18n: "top.stopped" }));
     });
