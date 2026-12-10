@@ -89,3 +89,25 @@ def rewrite_both(case_dir: Path, events: list[dict]) -> None:
 
 def load_events(case_dir: Path) -> list[dict]:
     return [strict_loads(body) for _, _, body in raw_rows(case_dir)]
+
+
+# --------------------------------------------------------------------------- browser tests
+_BROWSERS = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser",
+             r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+
+
+def installed_browser() -> str | None:
+    """An installed Chrome or Edge for Playwright to drive (CI runners have Chrome), or None."""
+    import shutil
+    return next((p for p in _BROWSERS if Path(p).exists()), None) or shutil.which("chrome") or shutil.which("msedge")
+
+
+def launch_chromium(pw, **kwargs):
+    """Launch the installed Chrome or Edge, else a browser Playwright has downloaded; raises if there is neither."""
+    # no sign-in, sync or other background traffic from the browser: the tests must not reach the network
+    kwargs["args"] = ["--disable-background-networking", "--disable-sync", "--no-first-run", *kwargs.get("args", [])]
+    exe = installed_browser()
+    if exe:
+        return pw.chromium.launch(executable_path=exe, **kwargs)
+    return pw.chromium.launch(**kwargs)

@@ -30,7 +30,7 @@ skyfield-data,MIT,A,import,Y,optional:solar,5,2026-12-05,"Ships the JPL DE421 ep
 pmtiles,BSD-3-Clause,A,import,N,test,5,2026-12-05,Python reader and converter used by tests to make and read PMTiles archives
 maplibre-gl,BSD-3-Clause,A,import,Y,bundled:web,5,2026-12-05,CSP build vendored unmodified in ui/web/vendor with a hash manifest and licence file; loaded only for map views
 pmtiles (JavaScript),BSD-3-Clause,A,import,Y,bundled:web,5,2026-12-05,Browser reader for PMTiles vendored unmodified in ui/web/vendor; licence text reproduced from the protomaps/PMTiles repository
-Playwright,Apache-2.0,A,test-only,N,external,5,2026-12-05,Optional browser tests of the map and measuring pages; skipped when no browser is installed
+Playwright,Apache-2.0,A,import,N,test,5,2026-12-10,"Drives an installed Chrome or Edge in the browser tests of the interface (map, measuring, every screen, case workflow); in the test extras since 0.11.2; no browser is downloaded or shipped"
 sgp4,MIT,A,import,Y,optional:solar,7,2026-12-05,"SGP4 propagator (Rhodes) used through Skyfield's EarthSatellite; installed with skyfield; bundled in the Windows program (0.10.2), notice in THIRD_PARTY_NOTICES.txt"
 pywebview,BSD-3-Clause,A,import,Y,optional:window,8,2026-12-06,"Native window around the local interface; bundled in the Windows program with its Windows dependencies (pythonnet MIT, clr-loader MIT, bottle MIT, proxy-tools), listed with their licences in THIRD_PARTY_NOTICES.txt"
 PyInstaller,GPL-2.0-or-later WITH Bootloader-exception,A,build,Y,build,8,2026-12-06,"Builds the Windows program; only its bootloader is in the program, and the Bootloader Exception permits distributing the bundled program on any terms"

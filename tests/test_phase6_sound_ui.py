@@ -88,8 +88,9 @@ def test_the_sound_page_marks_and_synchronises(srv, recordings, tmp_path):
     """Covers: T-UI-007"""
     try:
         from playwright.sync_api import sync_playwright
+        from conftest import launch_chromium
         p = sync_playwright().start()
-        browser = p.chromium.launch()
+        browser = launch_chromium(p)
     except Exception as exc:                        # noqa: BLE001 - no browser on this machine
         pytest.skip(f"no browser available: {exc}")
     truth, paths = recordings

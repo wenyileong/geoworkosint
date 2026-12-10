@@ -797,11 +797,12 @@ def case_inspect(body: dict) -> dict:
         history = _history(folder)
         for c in list_claims(folder):
             revs = [r for _, rec in history[c["lineage"]] for r in reviews_of(folder, rec["id"])]   # every version's reviews
+            current = {r["id"] for r in reviews_of(folder, c["id"])}
             claims.append({"id": c["id"], "lineage": c["lineage"], "statement": c["statement"], "band": c["confidence_band"],
                            "status": c["status"], "versions": c["versions"], "author": c["author"], "seq": c["seq"],
                            "basis": (c.get("basis") or {}).get("kind"), "probability": (c.get("basis") or {}).get("probability"),
                            "reviews": [{"id": r["id"], "reviewer": r["reviewer"], "outcome": r["outcome"], "challenge": r["challenge"],
-                                        "response": r.get("response")} for r in revs]})
+                                        "response": r.get("response"), "current": r["id"] in current} for r in revs]})
         cmap = claims_map(folder)
     except Exception as exc:  # claims are optional; a damaged record still gets its verification report
         from ..vault import VaultLocked

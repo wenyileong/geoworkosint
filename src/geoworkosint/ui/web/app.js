@@ -162,7 +162,11 @@
       const found = a.tools.filter((x) => x.found).length;
       box.replaceChildren(
         el("div", { class: "kpis" }, [kpi(t("overview.version"), a.version), kpi(t("overview.phase"), String(a.phase), TOOL),
-          kpi(t("overview.modules"), a.modules.map((m) => m.name + " " + m.version).join(", "), "#10b981"),
+          (() => {        // a count as the figure, the modules themselves as a compact list under it
+            const c = kpi(t("overview.modules"), String(a.modules.length), "#10b981");
+            c.append(el("div", { class: "kpi-list" }, a.modules.map((m) => el("span", { class: "chip neutral", title: m.name + " " + m.version, text: m.name.split("_")[0] }))));
+            return c;
+          })(),
           kpi(t("overview.tools"), t("overview.tools_found", { n: found, total: a.tools.length }), "#f59e0b")]),
         el("div", { class: "grid grid-2" }, [
           el("div", { class: "card" }, [el("h2", { i18n: "overview.start" }), el("ol", { class: "steps" }, [
@@ -280,7 +284,11 @@
     const s = S.scenario, f = s.fit, rel = s.bearings.length && s.bearings[0].frame === "image_axes";
     const truthKnown = S.reveal;
     const kids = [];
-    const k = [kpi(t("sim.kpi_scenario"), s.scenario_id.slice(0, 12)), kpi(t("sim.kpi_bearings"), String(s.bearings.length), TOOL)];
+    // count what this kind of scenario actually holds: bearings, or tracks and sightings (M6), or neither
+    const k = [kpi(t("sim.kpi_scenario"), s.scenario_id.slice(0, 12))];
+    if (s.bearings.length) k.push(kpi(t("sim.kpi_bearings"), String(s.bearings.length), TOOL));
+    if ((s.tracks || []).length) k.push(kpi(t("sim.kpi_tracks"), String(s.tracks.length), TOOL));
+    if ((s.sightings || []).length) k.push(kpi(t("sim.kpi_sightings"), String(s.sightings.length), TOOL));
     if (f) {
       k.push(kpi(t("sim.kpi_area95"), t("unit.km2", { v: fmt(Number(f.area_m2["0.95"]) / 1e6, 4) }), "#10b981"));
       k.push(kpi(t("sim.kpi_area50"), t("unit.km2", { v: fmt(Number(f.area_m2["0.5"]) / 1e6, 4) }), "#10b981"));
@@ -322,7 +330,7 @@
         { key: "col.flagged", get: (r) => yesNo(r.suspected_forgery) }], d.forgery));
       if (d.conflicts.length) diagCard.append(el("h3", { i18n: "diag.conflicts" }), table([{ key: "col.constraint", id: "constraint" },
         { key: "col.overlap", num: true, get: (r) => fmt(r.overlap_with_rest, 4) }, { key: "col.flagged", get: (r) => yesNo(r.conflict) }], d.conflicts));
-      diagCard.append(el("h3", { i18n: "diag.gross" }), table([{ key: "col.point", id: "point_id" },
+      if (d.gross_bearings.length) diagCard.append(el("h3", { i18n: "diag.gross" }), table([{ key: "col.point", id: "point_id" },
         { key: "col.residual", num: true, get: (r) => fmt(r.residual_deg, 2) }, { key: "col.sds", num: true, get: (r) => fmt(r.standard_deviations, 1) },
         { key: "col.flagged", get: (r) => yesNo(r.suspected_gross_error) }], d.gross_bearings));
       diagCard.append(el("h3", { i18n: "diag.sensitivity" }), table([{ key: "col.factor", num: true, get: (r) => fmt(r.uncertainty_factor, 2) },
@@ -332,12 +340,14 @@
         { key: "col.shift", num: true, get: (r) => fmt(r.map_shift_m, 1) }, { key: "col.overlap", num: true, get: (r) => fmt(r.overlap, 4) }], d.tamper_robustness));
     }
     const issueCard = el("div", { class: "card" }, [el("h2", { i18n: "sim.issues" }), issuesList(s.issues)]);
-    const obsCard = el("div", { class: "card" }, [el("h2", { i18n: "sim.observations" }),
-      table([{ key: "col.point", id: "id" }, { key: "col.azimuth", num: true, get: (b) => fmt(b.azimuth_deg, 4) },
-        { key: "col.sigma_deg", num: true, get: (b) => fmt(b.sigma_deg, 3) }, { key: "col.frame", get: (b) => t("frame." + b.frame) }], s.bearings),
-      el("h3", { i18n: "sim.points_title" }),
-      table([{ key: "col.point", id: "id" }, { key: "col.lat", cls: "mono", id: "lat_deg" }, { key: "col.lon", cls: "mono", id: "lon_deg" },
-        { key: "col.sigma_m", num: true, get: (p) => fmt(p.sigma_m, 3) }], s.points),
+    // only the tables this kind of scenario has rows for (an M6 scenario has no bearings or known points)
+    const hasObs = s.bearings.length || s.points.length || s.metadata.length;
+    const obsCard = !hasObs ? null : el("div", { class: "card" }, [el("h2", { i18n: "sim.observations" }),
+      s.bearings.length ? table([{ key: "col.point", id: "id" }, { key: "col.azimuth", num: true, get: (b) => fmt(b.azimuth_deg, 4) },
+        { key: "col.sigma_deg", num: true, get: (b) => fmt(b.sigma_deg, 3) }, { key: "col.frame", get: (b) => t("frame." + b.frame) }], s.bearings) : null,
+      s.points.length ? el("h3", { i18n: "sim.points_title" }) : null,
+      s.points.length ? table([{ key: "col.point", id: "id" }, { key: "col.lat", cls: "mono", id: "lat_deg" }, { key: "col.lon", cls: "mono", id: "lon_deg" },
+        { key: "col.sigma_m", num: true, get: (p) => fmt(p.sigma_m, 3) }], s.points) : null,
       s.metadata.length ? el("h3", { i18n: "sim.metadata_title" }) : null,
       s.metadata.length ? table([{ key: "col.lat", cls: "mono", id: "lat_deg" }, { key: "col.lon", cls: "mono", id: "lon_deg" },
         { key: "col.sigma_m", num: true, get: (p) => fmt(p.sigma_m, 1) }, { key: "col.stated_tamper", num: true, get: (p) => pct(Number(p.tamper_probability)) }], s.metadata) : null]);
@@ -348,7 +358,7 @@
       el("dt", { i18n: "sim.grid" }), el("dd", { class: "mono break", text: JSON.stringify(f.grid) }),
       el("dt", { i18n: "sim.digest" }), el("dd", { class: "mono break", text: f.digest })])]) : null;
     if (diagCard) kids.push(el("div", { class: "spacer" }), diagCard);
-    kids.push(el("div", { class: "spacer" }), el("div", { class: "grid grid-2" }, [issueCard, obsCard]));
+    kids.push(el("div", { class: "spacer" }), obsCard ? el("div", { class: "grid grid-2" }, [issueCard, obsCard]) : issueCard);
     if (fitCard) kids.push(el("div", { class: "spacer" }), fitCard);
     box.replaceChildren(...kids);
 
@@ -942,7 +952,13 @@
         const ch = el("input", { type: "text", class: "input", placeholder: t("work.challenge"), "aria-label": t("work.challenge") });
         btns.push(outcome, ch, el("button", { class: "btn btn-ghost", type: "button", i18n: "work.review", onclick: () => act("review", { claim: c.lineage, outcome: outcome.value, challenge: ch.value, justification: just() }) }));
       }
-      if (c.status === "under_review" && can("finalise")) {
+      // the ledger's rule (reason.review.finalise): an approval of the current version by someone other than
+      // the author, no rejection, and the person finalising is the author or a case lead but not the approver
+      const cur = c.reviews.filter((v) => v.current);
+      const approvers = cur.filter((v) => v.outcome === "approved" && v.reviewer !== c.author).map((v) => v.reviewer);
+      const finalisable = approvers.length && !cur.some((v) => v.outcome === "rejected") && approvers[approvers.length - 1] !== W.user
+        && (c.author === W.user || W.roles.includes("case_lead"));
+      if (c.status === "under_review" && can("finalise") && finalisable) {
         btns.push(el("button", { class: "btn btn-ghost", type: "button", i18n: "work.finalise", onclick: () => act("finalise", { claim: c.lineage, justification: just() }) }));
       }
       if (can("respond") && c.author === W.user) {

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.2 (integration check of the interface in a browser)
+
+The integration check this time drove the interface in a real browser (headless Chrome through Playwright): every screen, each kind of scenario, both themes and both languages, and two people taking a claim from draft to final and exporting it by clicking. The workflow itself worked and the browser showed no script errors; the faults were in what the screens showed.
+
+- **"Make final" offered too early.** It appeared as soon as a claim was under review, before anyone had approved it, so it could only fail. It now appears only when the ledger would accept it: an approval of the current version by someone other than the author, no rejection, and the person finalising is the author or a case lead but not the approver. Inspection now marks which reviews concern the current version.
+- **Out-of-date text.** The Case check and Measuring pages still said that nothing could be written to a case and that measurements were recorded from Python, which stopped being true in 0.11.0. Corrected in both languages.
+- **Track scenarios showed bearing panels.** An M6 scenario showed "0 Bearings" and empty bearing, known-point and residual tables. The workbench now shows only what a scenario holds, and counts tracks and sightings.
+- **Overview.** The analysis-modules card ran its full list of names and versions into one oversized figure; it now shows the count with a compact list. The Measuring and Sound entries in the side menu lacked their colour markers.
+- **Browser tests in CI.** A new browser test (`tests/test_ui_browser.py`) loads every screen and runs the two-person claim workflow by clicking, failing on any script error. It and the earlier map, measuring and sound browser tests now use the installed Chrome or Edge; before, they looked only for a browser Playwright had downloaded, so on CI they had always been skipped. Playwright is now among the test packages.
+
 ## 0.11.1 (integration review after Phase 9)
 
 The Phase 9 features were tested against each other and against the earlier parts (encrypted vaults through extraction, measurement, redaction, reports, export and the interface; server mode through backup, restore, receipts and the interface; every role against redaction, retention, backup, replicas, custody transfer and key rotation; M6 runs through claims, review, reports and verified bundles). Most combinations worked; six defects were found and fixed, each with a regression test (`tests/test_integration_phase9.py`).

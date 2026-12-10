@@ -96,8 +96,9 @@ def test_the_measuring_page_blurs_measures_and_downloads(srv, picture, tmp_path)
     """Covers: T-UI-006"""
     try:
         from playwright.sync_api import sync_playwright
+        from conftest import launch_chromium
         p = sync_playwright().start()
-        browser = p.chromium.launch()
+        browser = launch_chromium(p)
     except Exception as exc:                        # noqa: BLE001 - no browser on this machine
         pytest.skip(f"no browser available: {exc}")
     try:

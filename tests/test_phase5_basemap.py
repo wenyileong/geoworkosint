@@ -172,8 +172,9 @@ def test_server_serves_tiles_and_ranges(srv, archives):
 def _browser():
     try:
         from playwright.sync_api import sync_playwright
+        from conftest import launch_chromium
         p = sync_playwright().start()
-        b = p.chromium.launch(args=["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+        b = launch_chromium(p, args=["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
         return p, b
     except Exception as exc:                        # noqa: BLE001 - no browser on this machine
         pytest.skip(f"no browser available: {exc}")
