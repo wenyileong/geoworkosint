@@ -1228,7 +1228,11 @@ class CaseSessions:
             if len(pw) < 12:
                 raise ApiError("passphrase_short", "the backup passphrase must be at least 12 characters", field="passphrase")
             try:
-                r = backup_case(case, Path(text("out")).expanduser(), passphrase=pw, justification=just or "backup from the interface")
+                out = Path(text("out")).expanduser()
+                if not out.suffix:                     # 0.14: so a file association can recognise it
+                    from .opening import BACKUP_SUFFIX
+                    out = out.with_name(out.name + BACKUP_SUFFIX)
+                r = backup_case(case, out, passphrase=pw, justification=just or "backup from the interface")
             except BackupError as exc:
                 raise ApiError("backup_failed", str(exc), status=409) from None
             return {"path": str(r.path), "files": r.files}
@@ -1416,6 +1420,9 @@ def native_pick(body: dict, window) -> dict:
     kw = {"allow_multiple": kind == "open_many"}
     if kind == "save" and isinstance(body.get("filename"), str):
         kw["save_filename"] = body["filename"][:200]
+    start = body.get("directory")
+    if isinstance(start, str) and start and Path(start).expanduser().is_dir():   # Settings > folders start in
+        kw["directory"] = str(Path(start).expanduser())
     try:
         result = window.create_file_dialog(dtype, **kw)
     except Exception as exc:                             # the window was closing, or the toolkit refused

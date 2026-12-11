@@ -37,7 +37,41 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
        "connect-src 'self'; font-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; "
        "frame-ancestors 'none'; form-action 'none'")
 
+# A printable case report (0.14) is its own document: its styles are inline, no script runs in it, and only
+# the interface itself may show it in a frame (to print it).
+PRINT_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; "
+             "frame-ancestors 'self'")
+PRINT_TTL_S = 600
 REAP_EVERY_S = 10.0                  # how often idle cases are looked for
+
+
+class Printables:
+    """Reports kept briefly, each at an unguessable address, so the interface can print them (UI-18)."""
+
+    def __init__(self, ttl_s: float = PRINT_TTL_S, limit: int = 20):
+        self._lock = threading.Lock()
+        self._items: dict[str, tuple[float, bytes]] = {}
+        self.ttl_s, self.limit = ttl_s, limit
+
+    def put(self, html: str) -> str:
+        import time
+        key = secrets.token_urlsafe(24)
+        with self._lock:
+            now = time.monotonic()
+            self._items = {k: v for k, v in self._items.items() if now - v[0] < self.ttl_s}
+            while len(self._items) >= self.limit:
+                self._items.pop(next(iter(self._items)))
+            self._items[key] = (now, html.encode("utf-8"))
+        return "api/print/" + key
+
+    def get(self, key: str) -> bytes | None:
+        import time
+        with self._lock:
+            item = self._items.get(key)
+            if item is None or time.monotonic() - item[0] >= self.ttl_s:
+                self._items.pop(key, None)
+                return None
+            return item[1]
 
 #: Documented routes; a test calls every one. POST routes need the token header and a JSON body.
 ROUTES: tuple[tuple[str, str, str], ...] = (
@@ -77,6 +111,12 @@ ROUTES: tuple[tuple[str, str, str], ...] = (
     ("POST", "/api/cases/restore", "restore a backup into a new folder and verify it {backup, dest, passphrase, vault_passphrase}"),
     ("POST", "/api/native/pick", "show the operating system's file or folder dialog, in the program's own window only {kind: open|open_many|folder|save}"),
     ("POST", "/api/session/measurements", "record the items measured on an open picture, or on a frame of an open video (the frame is stored in the case first), in the open case {session, id, frame, lens, items}"),
+    ("GET", "/api/print/{key}", "a case report written in the last ten minutes, as a printable page (its own policy: styles only)"),
+    ("GET", "/api/pending", "a path given when the program was started or launched again, taken once (needs the token)"),
+    ("GET", "/api/settings", "the interface's settings and recent cases (no secrets)"),
+    ("POST", "/api/settings", "change settings {theme, locale, mode, start_folder, idle_minutes, update_check, recent}"),
+    ("POST", "/api/updates/check", "ask GitHub for the latest published release (opt-in; never downloads)"),
+    ("POST", "/api/open_link", "open one of this project's release pages in the system browser"),
     ("POST", "/api/instance/focus", "bring this program forward for a second launch (single instance)"),
     ("POST", "/api/quit", "stop the server"),
 )
@@ -107,7 +147,12 @@ class AppServer(ThreadingHTTPServer):
         self.web = i18n.web_dir()
         self.basemaps = api.Basemaps()
         self.media = api.Media()
-        self.cases = api.CaseSessions()
+        from .settings import Settings
+        self.settings = Settings()
+        self.cases = api.CaseSessions(idle_s=self.settings.get()["idle_minutes"] * 60)
+        self.printables = Printables()
+        from .opening import Pending
+        self.pending = Pending()                   # a path given at start, or by a second launch (UI-19)
         self.window = None                 # set by ui.window when the interface runs in its own window
         self._stop_reaper = threading.Event()
         threading.Thread(target=self._reaper, name="case-reaper", daemon=True).start()
@@ -151,14 +196,14 @@ class Handler(BaseHTTPRequestHandler):
         port = self.server.server_address[1]
         return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
 
-    def _send(self, status: int, body: bytes, ctype: str, extra: dict[str, str] | None = None) -> None:
+    def _send(self, status: int, body: bytes, ctype: str, extra: dict[str, str] | None = None, csp: str = CSP) -> None:
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Content-Security-Policy", csp)
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -181,6 +226,11 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/basemaps/") and path.count("/") >= 4:
                 return self._basemap(path)
             parts = [unquote(p) for p in path.split("/") if p]
+            if len(parts) == 3 and parts[:2] == ["api", "print"]:
+                page = self.server.printables.get(parts[2])
+                if page is None:
+                    raise api.ApiError("not_found", "this printable report has expired; write the report again", status=404)
+                return self._send(200, page, "text/html; charset=utf-8", csp=PRINT_CSP)
             if len(parts) == 5 and parts[:2] == ["api", "media"] and parts[3] == "frames" and parts[4].isdigit():
                 return self._send(200, self.server.media.frame(parts[2], int(parts[4])), "image/png")
             if path.startswith("/api/"):
@@ -194,8 +244,20 @@ class Handler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    def _printable(self, report: dict) -> dict:
+        report["print_url"] = self.server.printables.put(report["html"])
+        return report
+
     def _get_api(self, route: str) -> Any:
         parts = [unquote(p) for p in route.split("/") if p]
+        if parts == ["settings"]:                # names case folders and users: the page's token is needed
+            if not secrets.compare_digest(self.headers.get(TOKEN_HEADER, ""), self.server.token):
+                raise api.ApiError("token", "missing or wrong session token", status=403)
+            return {**self.server.settings.get(), "file": str(self.server.settings.path)}
+        if parts == ["pending"]:                 # taken once; names a path: the page's token is needed
+            if not secrets.compare_digest(self.headers.get(TOKEN_HEADER, ""), self.server.token):
+                raise api.ApiError("token", "missing or wrong session token", status=403)
+            return {"open": self.server.pending.take()}
         if parts == ["about"]:
             return {**api.about(), "instance": self.server.instance_id}
         if parts == ["locales"]:
@@ -294,8 +356,8 @@ class Handler(BaseHTTPRequestHandler):
             ("scenarios", "open"): lambda: api.scenario_open(body),
             ("cases", "inspect"): lambda: api.case_inspect(body),
             ("cases", "restore"): lambda: api.case_restore(body),
-            ("native", "pick"): lambda: api.native_pick(body, self.server.window),
-            ("cases", "report"): lambda: api.case_report(body),
+            ("native", "pick"): lambda: api.native_pick({"directory": self.server.settings.get()["start_folder"], **body}, self.server.window),
+            ("cases", "report"): lambda: self._printable(api.case_report(body)),
             ("geodata", "preview"): lambda: api.geodata_preview(body),
             ("basemaps", "open"): lambda: self.server.basemaps.open(body),
             ("media", "open"): lambda: self.server.media.open(body),
@@ -314,13 +376,41 @@ class Handler(BaseHTTPRequestHandler):
         if key in table:
             return 200, table[key]()
         if len(parts) == 2 and parts[0] == "session":
-            return 200, self.server.cases.act(parts[1], body)
+            out = self.server.cases.act(parts[1], body)
+            if parts[1] == "report" and isinstance(out.get("result"), dict):
+                self._printable(out["result"])
+            return 200, out
         if parts == ["calibration"]:
             return 202, api.calibration_job(body, jobs)
         if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "cancel":
             return 200, jobs.cancel(parts[1])
+        if parts == ["settings"]:
+            from .settings import SettingsError
+            try:
+                cur = self.server.settings.update(body)
+            except SettingsError as exc:
+                raise api.ApiError("field_invalid", str(exc), field=exc.field) from None
+            if "idle_minutes" in body:          # only a change to it moves the limit
+                self.server.cases.idle_s = cur["idle_minutes"] * 60
+            return 200, {**cur, "file": str(self.server.settings.path)}
+        if parts == ["updates", "check"]:        # only on request, or at start when the setting is on (UI-20)
+            from .. import __version__
+            from . import updates
+            return 200, updates.check(__version__)
+        if parts == ["open_link"]:               # the system browser, for a release page only
+            from . import updates
+            link = str(body.get("url") or "")
+            if not link.startswith(updates.RELEASE_PAGES) or any(c in link for c in " \"'<>"):
+                raise api.ApiError("link_refused", "only this project's release pages are opened")
+            webbrowser.open(link)
+            return 200, {"opened": True}
         if parts == ["instance", "focus"]:
             from . import instance
+            if isinstance(body.get("open"), str) and body["open"]:
+                self.server.pending.put(body["open"])
+                if self.server.window is not None:      # the window's page picks it up now
+                    from .window import run_command
+                    run_command(self.server.window, "pending")
             if instance.focus_window(self.server.window):
                 return 200, {"focused": "window"}
             return 200, {"focused": "browser", "url": self.server.url}
@@ -341,11 +431,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, default=None)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--new-instance", action="store_true", help="start even if the program is already running")
+    ap.add_argument("--open", metavar="PATH", help="a case folder or a .gwbackup file to open")
     args = ap.parse_args(argv)
     from . import instance
-    if not args.new_instance and handed_over(instance, open_browser=not args.no_browser):
+    if not args.new_instance and handed_over(instance, open_browser=not args.no_browser, open_path=args.open):
         return 0
     server = serve(args.port)
+    if args.open:
+        server.pending.put(args.open)
     held = False if args.new_instance else instance.claim(server, "browser")
     print(f"GeoWork OSINT interface: {server.url}  (Ctrl+C or Quit to stop; listening on 127.0.0.1 only)", flush=True)
     if not args.no_browser:
@@ -361,12 +454,13 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def handed_over(instance, open_browser: bool = True) -> bool:
-    """If the program is already running for this user, bring it forward and return True."""
+def handed_over(instance, open_browser: bool = True, open_path: str | None = None) -> bool:
+    """If the program is already running for this user, bring it forward (handing it ``open_path``, if any)
+    and return True."""
     info = instance.running()
     if info is None:
         return False
-    answer = instance.hand_over(info)
+    answer = instance.hand_over(info, open_path)
     if answer is None:
         return False
     if answer.get("focused") == "browser" and open_browser:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "geoworkosint"
-version = "0.13.0"
+version = "0.14.0"
 description = "Evidence-grade OSINT geolocation workbench with a verifiable audit trail"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -51,6 +51,7 @@ test = [
     "moto[s3]>=5",
     "cyclonedx-bom>=7",
     "playwright>=1.45",
+    "pypdf>=4",
 ]
 
 [project.scripts]

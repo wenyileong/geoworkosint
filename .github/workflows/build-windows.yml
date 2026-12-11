@@ -114,16 +114,36 @@ jobs:
           if (-not (Test-Path $menu)) { Write-Error "no Start-menu entry"; exit 1 }
           & (Join-Path $target "GeoWorkOSINT.exe") selftest | Out-Host
           if ($LASTEXITCODE -ne 0) { Write-Error "the installed program failed its self-test"; exit 1 }
-          $u = Start-Process -FilePath (Join-Path $target "unins000.exe") -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru -Wait
-          if ($u.ExitCode -ne 0) { Write-Error "uninstall failed ($($u.ExitCode))"; exit 1 }
-          for ($i = 0; $i -lt 30 -and (Test-Path (Join-Path $target "GeoWorkOSINT.exe")); $i++) { Start-Sleep 1 }
-          if (Test-Path (Join-Path $target "GeoWorkOSINT.exe")) { Write-Error "uninstall left the program behind"; exit 1 }
-          if (Test-Path $menu) { Write-Error "uninstall left the Start-menu entry"; exit 1 }
+          $keys = "HKCU:\Software\Classes\.gwbackup", "HKCU:\Software\Classes\GeoWorkOSINT.Backup", "HKCU:\Software\Classes\Directory\shell\GeoWorkOSINT"
+          foreach ($k in $keys) { if (Test-Path $k) { Write-Error "$k was written although no option was ticked"; exit 1 } }
+          function Uninstall-Gw {
+            $u = Start-Process -FilePath (Join-Path $target "unins000.exe") -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru -Wait
+            if ($u.ExitCode -ne 0) { Write-Error "uninstall failed ($($u.ExitCode))"; exit 1 }
+            for ($i = 0; $i -lt 30 -and (Test-Path (Join-Path $target "GeoWorkOSINT.exe")); $i++) { Start-Sleep 1 }
+            if (Test-Path (Join-Path $target "GeoWorkOSINT.exe")) { Write-Error "uninstall left the program behind"; exit 1 }
+            if (Test-Path $menu) { Write-Error "uninstall left the Start-menu entry"; exit 1 }
+          }
+          Uninstall-Gw
+          # the optional file-manager integration (0.14): both choices ticked, then removed by the uninstaller
+          $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=$target","/TASKS=assocbackup,foldermenu","/LOG=install2.log" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Get-Content install2.log; Write-Error "install with options failed ($($p.ExitCode))"; exit 1 }
+          $want = '"' + (Join-Path $target "GeoWork OSINT.exe") + '" --open "%1"'
+          foreach ($k in "HKCU:\Software\Classes\GeoWorkOSINT.Backup\shell\open\command", "HKCU:\Software\Classes\Directory\shell\GeoWorkOSINT\command") {
+            $got = (Get-ItemProperty -Path $k -ErrorAction Stop).'(default)'
+            if ($got -ne $want) { Write-Error "$k is '$got', expected '$want'"; exit 1 }
+          }
+          if ((Get-ItemProperty "HKCU:\Software\Classes\.gwbackup").'(default)' -ne "GeoWorkOSINT.Backup") { Write-Error ".gwbackup is not associated"; exit 1 }
+          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\probe.gwbackup", [Text.Encoding]::ASCII.GetBytes("GEOWORK-BACKUP v1`n{}`n"))
+          $p = Start-Process -FilePath (Join-Path $target "GeoWork OSINT.exe") -ArgumentList "--probe","probe2.txt","--open","$env:RUNNER_TEMP\probe.gwbackup" -PassThru -Wait
+          $lines = Get-Content probe2.txt
+          if ($p.ExitCode -ne 0 -or $lines[2] -ne "backup") { Write-Error "the installed program did not recognise a backup: $lines"; exit 1 }
+          Uninstall-Gw
+          foreach ($k in $keys) { if (Test-Path $k) { Write-Error "uninstall left $k"; exit 1 } }
           Copy-Item $setup .
           $h = (Get-FileHash "GeoWorkOSINT_${v}_setup.exe" -Algorithm SHA256).Hash.ToLower()
           "$h  GeoWorkOSINT_${v}_setup.exe" | Out-File -Append -Encoding ascii SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
-          "Installer: {0:N0} MB, installed, self-tested and uninstalled" -f ((Get-Item $setup).Length / 1MB)
+          "Installer: {0:N0} MB, installed, self-tested, file associations checked and uninstalled" -f ((Get-Item $setup).Length / 1MB)
       - name: Signed build provenance (pushes to this repository only)
         if: github.event_name != 'pull_request'
         uses: actions/attest-build-provenance@v2

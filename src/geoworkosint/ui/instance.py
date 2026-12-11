@@ -126,10 +126,11 @@ def release(server, path: Path | None = None) -> None:
             pass
 
 
-def hand_over(info: dict) -> dict | None:
-    """Ask the running program to come forward. Its answer, or None if it did not answer."""
+def hand_over(info: dict, open_path: str | None = None) -> dict | None:
+    """Ask the running program to come forward, and to open ``open_path`` if given. Its answer, or None."""
     port = info["port"]
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/instance/focus", data=b"{}", method="POST",
+    body = json.dumps({"open": str(Path(open_path).expanduser().resolve())} if open_path else {}).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/instance/focus", data=body, method="POST",
                                  headers={"Host": f"127.0.0.1:{port}", "Content-Type": "application/json",
                                           "X-GeoWork-Token": info["token"]})
     try:

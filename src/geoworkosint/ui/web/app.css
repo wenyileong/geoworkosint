@@ -302,3 +302,32 @@ body { padding-bottom: 30px; }
 .toast .toast-action { background: rgba(255, 255, 255, .18); color: inherit; border: 1px solid rgba(255, 255, 255, .5); }
 .notice-list { list-style: none; padding: 0; margin: 8px 0; max-height: 50vh; overflow-y: auto; }
 .notice-list li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+
+/* keyboard shortcuts (0.14) */
+dialog.shortcuts { width: min(760px, 94vw); }
+.keys-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 4px 28px; }
+.keys-group h3 { font-size: 13px; margin: 12px 0 4px; color: var(--muted); }
+.keys-table { border-collapse: collapse; width: 100%; }
+.keys-table th, .keys-table td { text-align: start; padding: 4px 0; font-weight: normal; vertical-align: top; }
+.keys-table th { width: 40%; white-space: nowrap; }
+kbd { font: 12px/1 var(--mono, ui-monospace, monospace); padding: 3px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--surface); color: var(--text); }
+.keys kbd + kbd { margin-left: 4px; }
+
+/* settings (0.14) */
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 20px; }
+
+/* printing (0.14): reports print from a hidden frame; the interface's own pages print without its furniture */
+.print-frame { position: fixed; width: 1px; height: 1px; inset-inline-start: -10000px; top: 0; border: 0; opacity: 0; }
+@media print {
+  @page { size: A4; margin: 16mm 14mm; }
+  .topbar, .sidenav, #statusbar, #toast, dialog, .btn, .btn-row, .controls, .tabs, .print-frame, .table-filter, .icon-btn { display: none !important; }
+  body { padding: 0 !important; background: #fff !important; color: #000 !important; }
+  .shell, .layout, main, #main { display: block !important; margin: 0 !important; padding: 0 !important; max-width: none !important; width: auto !important; }
+  .card { box-shadow: none !important; border: 1px solid #bbb !important; break-inside: avoid; background: #fff !important; }
+  .table-wrap { overflow: visible !important; max-height: none !important; }
+  table { break-inside: auto; } tr { break-inside: avoid; } thead { display: table-header-group; }
+  h1, h2, h3 { break-after: avoid; }
+  a { color: inherit; text-decoration: none; }
+}
+.check-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; min-height: 24px; }
+.check-row input { width: 18px; height: 18px; }

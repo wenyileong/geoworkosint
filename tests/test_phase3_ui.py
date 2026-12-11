@@ -23,7 +23,7 @@ from geoworkosint.ui import api, i18n, server
 WEB = i18n.web_dir()
 NAMESPACES = ("app|top|mode|theme|a11y|nav|title|intro|guide|common|overview|col|launcher|sim|unit|map|axis|chart|cal|geo|"
               "cases|outcome|methods|level|issue|error|frame|issues|diag|flag|ref|bm|media|sound")
-PAGES = ("overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods")
+PAGES = ("overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods", "settings")
 
 
 @pytest.fixture(scope="module")
@@ -44,8 +44,8 @@ def _req(s, method, path, body=None, *, token=True, host=None):
     if method == "POST":
         data = json.dumps(body or {}).encode()
         headers["Content-Type"] = "application/json"
-        if token:
-            headers[server.TOKEN_HEADER] = s.token
+    if token:                              # the page sends it on every request (0.14); POSTs and settings need it
+        headers[server.TOKEN_HEADER] = s.token
     conn.request(method, path, body=data, headers=headers)
     r = conn.getresponse()
     raw = r.read()
@@ -76,6 +76,13 @@ def test_posts_need_the_session_token(srv):
     assert status == 403 and body["error"] == "token"
     status, body = _json(srv, "POST", "/api/geodesic/inverse", {"lat1": 0, "lon1": 0, "lat2": 1, "lon2": 0})
     assert status == 200 and body["distance_m"] == "110574.389"
+
+
+def test_settings_are_read_only_with_the_token(srv):
+    """Covers: T-UI-001"""
+    assert _json(srv, "GET", "/api/settings", token=False)[0] == 403
+    status, body = _json(srv, "GET", "/api/settings")
+    assert status == 200 and body["theme"] in ("system", "light", "dark")
 
 
 def test_responses_carry_a_strict_content_security_policy(srv):
@@ -136,6 +143,10 @@ def test_every_documented_route_answers(srv, tmp_path):
             r = conn.getresponse(); r.read(); conn.close()
             assert r.status == 404
             continue
+        if route == "/api/print/{key}":           # HTML with its own policy: checked in full in test_ui_print
+            key = srv.printables.put("<title>t</title>").rsplit("/", 1)[1]
+            assert _req(srv, "GET", "/api/print/" + key)[0] == 200 and _req(srv, "GET", "/api/print/nope")[0] == 404
+            continue
         if "/api/basemaps/{id}" in route:          # binary routes: checked in full in test_phase5_basemap
             bid = _json(srv, "POST", "/api/basemaps/open", bodies["/api/basemaps/open"])[1]["id"]
             path = route.replace("{id}", bid).replace("{z}/{x}/{y}", "11/1602/1006")
@@ -151,6 +162,18 @@ def test_every_documented_route_answers(srv, tmp_path):
             gen = _json(srv, "POST", "/api/scenarios/generate", {"seed": 5})[1]
             status, body = _json(srv, "POST", path, {"file": gen["file"]})
             assert status == 200 and body["scenario_id"] == gen["scenario_id"]
+            continue
+        if route == "/api/updates/check":                   # never the network in tests: test_ui_updates
+            from geoworkosint.ui import updates
+            orig = updates.check
+            updates.check = lambda current, **kw: {"state": "current", "current": current}
+            try:
+                assert _json(srv, "POST", path, {}) == (200, {"state": "current", "current": __import__("geoworkosint").__version__})
+            finally:
+                updates.check = orig
+            continue
+        if route == "/api/open_link":                       # only release pages, so nothing opens here
+            assert _json(srv, "POST", path, {"url": "https://example.com/"})[1]["error"] == "link_refused"
             continue
         if route.startswith("/api/session/"):               # opening a case for work: test_phase9_ui_write
             path = path.replace("{action}", "note")

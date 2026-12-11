@@ -29,7 +29,7 @@ from geoworkosint.ui import server
 AXE = os.environ.get("GEOWORK_AXE")
 pytestmark = pytest.mark.skipif(not (AXE and Path(AXE).is_file() and installed_browser()),
                                 reason="set GEOWORK_AXE to axe-core's axe.min.js, with Chrome or Edge installed")
-PAGES = ("overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods")
+PAGES = ("overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods", "settings")
 TABS = ("Summary", "Evidence", "Analyses", "Claims", "People", "History", "Export and backup", "Data protection")
 RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 
@@ -98,6 +98,13 @@ def test_screens_and_case_workspace_pass_wcag_rules(tmp_path):
             page.get_by_role("button", name="Hand over or copy…").click()
             audit(page, "hand-over dialog")
             page.keyboard.press("Escape")
+            for theme in ("light", "dark"):                                        # 0.14: shortcuts overlay
+                page.locator("#theme-select").select_option(theme)
+                page.locator("body").click(position={"x": 5, "y": 300})
+                page.keyboard.press("?")
+                page.get_by_role("dialog", name="Keyboard shortcuts").wait_for()
+                audit(page, f"keyboard shortcuts ({theme})")
+                page.keyboard.press("Escape")
             for theme in ("light", "dark"):                                        # 0.13: command palette
                 page.locator("#theme-select").select_option(theme)
                 page.keyboard.press("Control+k")

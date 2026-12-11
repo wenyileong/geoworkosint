@@ -14,6 +14,20 @@ from geoworkosint_verifier.canonical import canonicalize  # noqa: E402
 from geoworkosint_verifier.events import strict_loads  # noqa: E402
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _private_settings(tmp_path_factory):
+    """No test reads or writes the real settings folder (0.14 keeps settings there)."""
+    import os
+    folder = tmp_path_factory.mktemp("settings")
+    old = os.environ.get("GEOWORK_SETTINGS_DIR")
+    os.environ["GEOWORK_SETTINGS_DIR"] = str(folder)
+    yield folder
+    if old is None:
+        os.environ.pop("GEOWORK_SETTINGS_DIR", None)
+    else:
+        os.environ["GEOWORK_SETTINGS_DIR"] = old
+
+
 @pytest.fixture()
 def signer() -> Signer:
     return Signer.generate("u_leong")

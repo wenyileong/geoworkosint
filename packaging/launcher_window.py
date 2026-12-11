@@ -25,13 +25,19 @@ def main(argv: list[str] | None = None) -> int:
     console = here / CONSOLE_EXE
     if getattr(sys, "frozen", False) and console.is_file():
         sys.executable = str(console)            # workers: [sys.executable, "-I", worker.py, ...] (see launcher.py)
-    if argv[:1] == ["--probe"] and len(argv) == 2:
-        # For the build check: proves the windowed program starts and finds the console program, without a window.
+    if argv[:1] == ["--probe"] and len(argv) in (2, 4):
+        # For the build check: proves the windowed program starts and finds the console program, without a window;
+        # with --open PATH (as a file association passes it) also what it would open.
         import geoworkosint
-        Path(argv[1]).write_text(f"{geoworkosint.__version__}\n{Path(sys.executable).name}\n", encoding="utf-8")
+        lines = [geoworkosint.__version__, Path(sys.executable).name]
+        if len(argv) == 4 and argv[2] == "--open":
+            from geoworkosint.ui.opening import classify
+            lines.append(classify(argv[3])["kind"])
+        Path(argv[1]).write_text("\n".join(lines) + "\n", encoding="utf-8")
         return 0
     from geoworkosint.ui.window import main as window_main
-    return window_main([])
+    return window_main([a for a in argv if a in ("--new-instance",)] + (["--open", argv[argv.index("--open") + 1]]
+                       if "--open" in argv and argv.index("--open") + 1 < len(argv) else []))
 
 
 if __name__ == "__main__":

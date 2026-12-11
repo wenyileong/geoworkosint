@@ -114,3 +114,8 @@ UI-12,interface,9,Implemented,"Single instance: a second launch hands over to th
 UI-13,interface,9,Implemented,"Transfers of custody and measurements on video frames recorded from the interface under the user's key and role"
 UI-14,interface,9,Implemented,"Command palette (Ctrl+K) over pages, recent cases, display switches and the open case's permitted actions"
 UI-15,interface,9,Implemented,"Notices for finished or failed long operations, and a status bar with the open case, the person, roles and time before the case closes for inactivity"
+UI-16,interface,9,Implemented,"Keyboard shortcuts from one table, with a help overlay; single keys only outside text fields and dialogs"
+UI-17,interface,9,Implemented,"Settings page; settings and recent cases kept in the user's settings folder (no secrets), shared by window and browser"
+UI-18,interface,9,Implemented,"Case reports and pages print as documents (A4, page numbers, case title, no interface)"
+UI-19,interface,9,Implemented,"Optional per-user file associations from the installer: .gwbackup opens Restore; Open in GeoWork OSINT on folders; paths handed to a running copy"
+UI-20,interface,9,Implemented,"Opt-in check for a newer published release; never downloads or installs"

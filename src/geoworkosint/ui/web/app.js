@@ -32,8 +32,13 @@
     return new Intl.NumberFormat(S.locale, { maximumFractionDigits: digits === undefined ? 2 : digits }).format(x);
   }
   function pct(x) { return x === null || x === undefined ? "" : new Intl.NumberFormat(S.locale, { style: "percent", maximumFractionDigits: 1 }).format(x); }
-  function store(key, value) { try { localStorage.setItem("geowork." + key, value); } catch (e) { /* storage unavailable */ } }
-  function recall(key) { try { return localStorage.getItem("geowork." + key); } catch (e) { return null; } }
+  // Settings live in the program's settings folder (0.14, UI-17); browser storage is read only once, to move
+  // what an earlier version kept there across.
+  function oldStored(key) { try { return localStorage.getItem("geowork." + key); } catch (e) { return null; } }
+  async function saveSettings(changes) {
+    Object.assign(S.settings, changes);                         // the page goes on at once; the file follows
+    try { const r = await api("POST", "settings", changes); S.settings = r; return r; } catch (e) { fail(e); return null; }
+  }
 
   // ------------------------------------------------------------------ helpers
   function el(tag, attrs, kids) {
@@ -50,7 +55,7 @@
     return n;
   }
   async function api(method, path, body) {
-    const opts = { method, headers: {} };
+    const opts = { method, headers: { "X-GeoWork-Token": TOKEN } };
     if (method !== "GET") { opts.headers["Content-Type"] = "application/json"; opts.headers["X-GeoWork-Token"] = TOKEN; opts.body = JSON.stringify(body || {}); }
     const res = await fetch("api/" + path, opts);
     let data = null;
@@ -216,16 +221,16 @@
     document.documentElement.lang = tag;
     document.documentElement.dir = S.meta.dir || "ltr";
     document.title = t("app.title");
-    store("locale", tag);
+    if (S.settings && S.settings.locale !== tag) saveSettings({ locale: tag });
     applyI18n();
   }
   function applyTheme(v) {
     if (v === "light" || v === "dark") document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;
-    store("theme", v);
+    if (S.settings && S.settings.theme !== v) saveSettings({ theme: v });
   }
   function route() {
     const page = (location.hash.replace(/^#\//, "") || "overview").split("?")[0];
-    S.page = ["overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods"].includes(page) ? page : "overview";
+    S.page = ["overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods", "settings"].includes(page) ? page : "overview";
     document.querySelectorAll(".sidenav a").forEach((a) => a.classList.toggle("active", a.dataset.page === S.page));
     render();
   }
@@ -235,7 +240,7 @@
     const main = document.getElementById("main");
     main.replaceChildren();
     ({ overview: renderOverview, simulator: renderSimulator, calibration: renderCalibration, geodesy: renderGeodesy,
-      reference: renderReference, media: renderMedia, sound: renderSound, cases: renderCases, methods: renderMethods })[S.page](main);
+      reference: renderReference, media: renderMedia, sound: renderSound, cases: renderCases, methods: renderMethods, settings: renderSettings })[S.page](main);
   }
 
   // ------------------------------------------------------------------ overview
@@ -1046,7 +1051,7 @@
     const head = el("tr", {}, (opts.select ? [el("th", { scope: "col", text: "" })] : []).concat(heads));
     const kids = [];
     if (opts.filter !== false) {
-      const f = el("input", { type: "search", class: "input", placeholder: t("table.filter"), "aria-label": t("table.filter") });
+      const f = el("input", { type: "search", class: "input table-filter", placeholder: t("table.filter"), "aria-label": t("table.filter"), "aria-keyshortcuts": "/" });
       f.addEventListener("input", () => { needle = f.value.trim().toLowerCase(); draw(); });
       kids.push(el("div", { class: "table-tools" }, [f, count, ...(opts.tools || [])]));
     }
@@ -1077,13 +1082,84 @@
     if (name === "theme") { const s = document.getElementById("theme-select"); s.value = s.value === "dark" ? "light" : "dark"; s.dispatchEvent(new Event("change")); return; }
     if (name === "technical") { const s = document.getElementById("mode-select"); s.value = s.value === "technical" ? "plain" : "technical"; s.dispatchEvent(new Event("change")); return; }
     if (name === "palette") openPalette();
+    if (name === "shortcuts") openShortcuts();
+    if (name === "pending") checkPending();
   } };
+
+  // A path given when the program started, or by launching it again: a file association, the folder menu or
+  // --open (0.14, UI-19). The server holds it until the page takes it, once.
+  async function checkPending() {
+    let r;
+    try { r = await api("GET", "pending"); } catch (e) { return; }
+    const o = r && r.open;
+    if (!o) return;
+    if (o.kind === "backup") { S.pendingRestore = o.path; if (S.page === "cases") render(); else location.hash = "#/cases"; return; }
+    if (o.kind === "case" || o.kind === "folder") { openRecent(o.path); return; }
+    toast(t(o.kind === "missing" ? "open.missing" : "open.unknown", { path: o.path }), "error");
+  }
+  window.addEventListener("focus", () => checkPending());
+
+  // ------------------------------------------------------------------ keyboard shortcuts (0.14)
+  // One table drives both the keys and the help overlay. Single keys act only when no text field has the
+  // focus and no dialog is open, so typing is never taken over; Ctrl/Cmd+K works everywhere.
+  const PAGE_KEYS = { o: "overview", w: "simulator", l: "calibration", g: "geodesy", r: "reference", m: "media", s: "sound", c: "cases", h: "methods", p: "settings" };
+  const caseOpen = () => S.page === "cases" && S.work && S.caseResult && S.caseResult.path === S.work.path;
+  const caseTabs = () => CASE_TABS.filter((x) => x !== "dp" || (S.work && S.work.allowed.includes("data_protection")));
+  const caseAction = (a) => CASE_ACTIONS.find((x) => x[0] === a);
+  const SHORTCUTS = [
+    { group: "keys.general", keys: ["Ctrl", "K"], mac: ["\u2318", "K"], label: "keys.palette" },
+    { group: "keys.general", keys: ["?"], label: "keys.help", key: "?", run: () => openShortcuts() },
+    { group: "keys.general", keys: ["t"], label: "palette.theme", key: "t", run: () => window.GeoWork.command("theme") },
+    { group: "keys.general", keys: ["/"], label: "keys.filter", key: "/", run: () => { const f = document.querySelector("#main .table-filter"); if (f) { f.focus(); f.select(); return true; } return false; } },
+    { group: "keys.general", keys: ["Esc"], label: "keys.escape" },
+    ...Object.entries(PAGE_KEYS).map(([k, page]) => ({ group: "keys.pages", keys: ["g", k], label: "nav." + page, seq: k, run: () => { location.hash = "#/" + page; } })),
+    { group: "keys.case", keys: ["1", "\u2013", "8"], label: "keys.sections", when: caseOpen },
+    { group: "keys.case", keys: ["n"], label: "palette.note", key: "n", when: () => caseOpen() && S.work.allowed.includes("note"), run: () => caseSection("summary", caseAction("note")[3]) },
+    { group: "keys.case", keys: ["a"], label: "palette.add_evidence", key: "a", when: () => caseOpen() && S.work.allowed.includes("ingest"), run: () => caseSection("evidence", caseAction("ingest")[3]) },
+  ];
+  const typing = (n) => n && (n.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName));
+  let gPending = 0;
+  document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (typing(e.target) || document.querySelector("dialog[open]")) { gPending = 0; return; }
+    const k = e.key;
+    if (gPending && Date.now() - gPending < 1500) {
+      gPending = 0;
+      const hit = SHORTCUTS.find((x) => x.seq === k.toLowerCase());
+      if (hit) { e.preventDefault(); hit.run(); }
+      return;
+    }
+    gPending = 0;
+    if (k === "g") { gPending = Date.now(); e.preventDefault(); return; }
+    if (/^[1-9]$/.test(k) && caseOpen()) {
+      const tb = caseTabs()[Number(k) - 1];
+      if (tb) { e.preventDefault(); caseSection(tb); const b = document.querySelector('#main [role="tab"][data-tab="' + tb + '"]'); if (b) setTimeout(() => { const x = document.querySelector('#main [role="tab"][data-tab="' + tb + '"]'); if (x) x.focus(); }, 0); }
+      return;
+    }
+    const hit = SHORTCUTS.find((x) => x.key === k && (!x.when || x.when()));
+    if (hit && hit.run() !== false) e.preventDefault();
+  });
+  function openShortcuts() {
+    if (document.querySelector("dialog.shortcuts")) return;
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
+    const groups = [];
+    for (const x of SHORTCUTS) { let g = groups.find((y) => y.key === x.group); if (!g) groups.push(g = { key: x.group, rows: [] }); g.rows.push(x); }
+    const keycaps = (ks) => el("span", { class: "keys" }, ks.map((k) => (k === "\u2013" ? el("span", { class: "muted", text: " \u2013 " }) : el("kbd", { text: k }))));
+    const body = groups.map((g) => el("section", { class: "keys-group" }, [el("h3", { i18n: g.key }),
+      el("table", { class: "keys-table" }, [el("tbody", {}, g.rows.map((x) => el("tr", {}, [el("th", { scope: "row" }, [keycaps(mac && x.mac ? x.mac : x.keys)]), el("td", { text: t(x.label) })])))])]));
+    const d = el("dialog", { class: "modal shortcuts", "aria-labelledby": "keys-title" }, [el("h2", { id: "keys-title", i18n: "keys.title" }),
+      el("p", { class: "muted small", i18n: "keys.note" }), el("div", { class: "keys-grid" }, body),
+      el("div", { class: "btn-row" }, [el("button", { class: "btn", type: "button", i18n: "dlg.close", onclick: () => { d.close(); d.remove(); } })])]);
+    d.addEventListener("cancel", () => d.remove());
+    document.body.append(d); d.showModal();
+    d.querySelector("button").focus();
+  }
 
   // ------------------------------------------------------------------ command palette (Ctrl+K)
   // One box over pages, recent cases, display switches and the open case's sections and actions. Case actions
   // are offered only where the signed-in person's roles allow them, and run by pressing the same button on
   // the page that a mouse user would press, so there is one code path and the server checks roles as always.
-  const PAGE_NAMES = ["overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods"];
+  const PAGE_NAMES = ["overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods", "settings"];
   const CASE_ACTIONS = [            // [allowed action, section, label, what to press or focus on the page]
     ["note", "summary", "palette.note", { focus: () => 'textarea[aria-label="' + t("work.note_text") + '"]' }],
     ["checkpoint", "summary", "work.checkpoint", { press: "work.checkpoint" }],
@@ -1112,7 +1188,8 @@
       { group: t("palette.display"), label: t("palette.wording"), run: () => window.GeoWork.command("technical") });
     for (const l of S.locales || []) if (l.tag !== S.locale)
       items.push({ group: t("palette.display"), label: t("palette.language", { name: l.native_name || l.name || l.tag }), run: () => { const s = document.getElementById("locale-select"); s.value = l.tag; s.dispatchEvent(new Event("change")); } });
-    items.push({ group: t("palette.program"), label: t("top.quit"), run: () => document.getElementById("quit-btn").click() });
+    items.push({ group: t("palette.program"), label: t("keys.title"), run: () => openShortcuts() },
+      { group: t("palette.program"), label: t("top.quit"), run: () => document.getElementById("quit-btn").click() });
     return items;
   }
   function openRecent(path) {
@@ -1194,12 +1271,15 @@
   });
 
   // ------------------------------------------------------------------ recent cases
-  function recentCases() { try { return JSON.parse(recall("recent") || "[]"); } catch (e) { return []; } }
+  const RECENT_FIELDS = ["path", "title", "user", "key_file", "keyring_id"];       // never a passphrase
+  function recentCases() { return (S.settings && S.settings.recent) || []; }
   function remember(path, extra) {
-    const list = recentCases(), old = list.find((x) => x.path === path) || { path };
-    store("recent", JSON.stringify([Object.assign(old, extra || {})].concat(list.filter((x) => x.path !== path)).slice(0, 8)));
+    const list = recentCases(), old = Object.assign({ path }, list.find((x) => x.path === path) || {}, extra || {});
+    const item = {};
+    for (const k of RECENT_FIELDS) if (old[k]) item[k] = String(old[k]);
+    saveSettings({ recent: [item].concat(list.filter((x) => x.path !== path)).slice(0, 8) });
   }
-  function forget(path) { store("recent", JSON.stringify(recentCases().filter((x) => x.path !== path))); }
+  function forget(path) { saveSettings({ recent: recentCases().filter((x) => x.path !== path) }); }
 
   // ------------------------------------------------------------------ cases: the case workspace (0.12)
   // Checking a case reads it without changing anything; opening it for work with the person's own key lets
@@ -1244,6 +1324,7 @@
       if (S.work && S.caseResult && S.work.allowed.includes("ingest")) { S.caseTab = "evidence"; drawWorkspace(ws, recentBox); await ingestPaths(paths, ws, recentBox); }
       else if (paths.length === 1) check(paths[0]);
     };
+    if (S.pendingRestore) { const b = S.pendingRestore; S.pendingRestore = null; restoreDialog(check, b); }
     if (S.autoInspect) { S.autoInspect = false; check(S.casePath); }
     else if (S.caseResult) drawWorkspace(ws, recentBox);
   }
@@ -1324,9 +1405,9 @@
     S.caseTab = "evidence"; drawWorkspace(ws, recentBox);
     job.end(t("evidence.added", { n: added }));
   }
-  function restoreDialog(check) {
+  function restoreDialog(check, backup) {
     dialog({ title: t("restore.title"), note: t("restore.note"), confirm: "restore.go", fields: [
-      { name: "backup", label: "restore.backup", required: true, browse: "open" },
+      { name: "backup", label: "restore.backup", required: true, browse: "open", value: backup || "" },
       { name: "dest", label: "restore.dest", required: true, browse: "folder", note: "restore.dest_note" },
       { name: "pass", label: "restore.passphrase", type: "password", required: true },
       { name: "vpass", label: "work.vault_passphrase", type: "password", note: "work.vault_note" }] }).then(async (v) => {
@@ -1361,7 +1442,8 @@
     const counts = { evidence: r.objects.length, claims: (r.claims || []).length, people: (r.members || []).length, history: (r.history || []).length,
       analyses: r.objects.filter((o) => String(o.roles).includes("model_run")).length };
     const bar = el("div", { class: "tabs", role: "tablist", "aria-label": t("cases.sections") }, tabs.map((x) => {
-      const b = el("button", { class: "tab" + (x === S.caseTab ? " active" : ""), type: "button", role: "tab", "aria-selected": x === S.caseTab ? "true" : "false", "data-tab": x },
+      const b = el("button", { class: "tab" + (x === S.caseTab ? " active" : ""), type: "button", role: "tab", "aria-selected": x === S.caseTab ? "true" : "false", "data-tab": x,
+        "aria-keyshortcuts": W && tabs.indexOf(x) < 9 ? String(tabs.indexOf(x) + 1) : null },
         [el("span", { text: t("tab." + x) }), counts[x] !== undefined ? el("span", { class: "tab-count", text: String(counts[x]) }) : null]);
       b.addEventListener("click", () => { S.caseTab = x; redraw(); });
       return b;
@@ -1600,7 +1682,10 @@
         el("button", { class: "btn btn-ghost", type: "button", i18n: "report.record", onclick: async () => {
           const why = await reason("report.record"); if (why === null) return;
           const res = await doAct("report", { justification: why }, true);
-          if (res) { download("case_report_" + res.seq + ".html", res.html, "text/html"); toast(t("report.recorded", { seq: res.seq })); }
+          if (res) {
+            download("case_report_" + res.seq + ".html", res.html, "text/html");
+            toast(t("report.recorded", { seq: res.seq }), "ok", res.print_url ? { label: t("report.print"), run: () => printReport(res.print_url) } : null);
+          }
         } })]), el("div", { class: "spacer" }));
     }
     panel.append(reportCard(r.path));
@@ -1701,11 +1786,27 @@
         const stem = "case_report_" + r.ledger_head_seq;
         out.replaceChildren(el("div", { class: "controls" }, [
           el("button", { class: "btn btn-ghost", type: "button", i18n: "cases.report_md", onclick: () => download(stem + ".md", r.markdown, "text/markdown") }),
-          el("button", { class: "btn btn-ghost", type: "button", i18n: "cases.report_html", onclick: () => download(stem + ".html", r.html, "text/html") })]),
+          el("button", { class: "btn btn-ghost", type: "button", i18n: "cases.report_html", onclick: () => download(stem + ".html", r.html, "text/html") }),
+          r.print_url ? el("button", { class: "btn", type: "button", i18n: "report.print", onclick: () => printReport(r.print_url) }) : null]),
           markdown(r.markdown));
       } catch (e) { fail(e); } finally { go.disabled = false; }
     });
     return el("div", { class: "card" }, [el("h2", { i18n: "cases.report" }), el("p", { class: "muted small", i18n: "cases.report_note" }), go, out]);
+  }
+
+  // Print a report through a hidden frame holding the server's printable copy (its own styles, no script):
+  // the browser's or the window's print dialog, which also offers saving as PDF (0.14, UI-18).
+  function printReport(url) {
+    let f = document.getElementById("print-frame");
+    if (f) f.remove();
+    f = el("iframe", { id: "print-frame", class: "print-frame", title: t("report.print"), src: url, tabindex: "-1", "aria-hidden": "true" });
+    f.addEventListener("load", () => {
+      try {
+        if (!f.contentDocument || !f.contentDocument.title) { toast(t("report.print_expired"), "warn"); return; }
+        f.contentWindow.focus(); f.contentWindow.print();
+      } catch (e) { toast(t("report.print_failed"), "error"); }
+    });
+    document.body.append(f);
   }
 
   // ------------------------------------------------------------------ methods
@@ -1747,17 +1848,104 @@
     }).catch(fail);
   }
 
+  // ------------------------------------------------------------------ settings (0.14, UI-17)
+  function renderSettings(main) {
+    main.append(...header("settings"));
+    const st = S.settings;
+    const saved = () => toast(t("settings.saved"), "ok");
+    const sync = (id, v) => { const sel = document.getElementById(id); if (sel.value !== v) { sel.value = v; sel.dispatchEvent(new Event("change")); } };
+    const select = (labelKey, value, options, onchange) => {
+      const s = el("select", { class: "input", "aria-label": t(labelKey) }, options.map(([v, k]) => el("option", { value: v, text: k.startsWith("=") ? k.slice(1) : t(k), selected: v === value ? "" : null })));
+      s.addEventListener("change", () => onchange(s.value));
+      return field(labelKey, s);
+    };
+    main.append(el("div", { class: "card" }, [el("h2", { i18n: "settings.appearance" }), el("div", { class: "grid grid-3" }, [
+      select("settings.theme", st.theme, [["system", "theme.system"], ["light", "theme.light"], ["dark", "theme.dark"]], (v) => { sync("theme-select", v); saved(); }),
+      select("settings.language", S.locale, (S.locales || []).map((l) => [l.tag, "=" + l.native_name]), (v) => { sync("locale-select", v); saved(); }),
+      select("settings.wording", S.mode, [["plain", "mode.option_plain"], ["technical", "mode.option_technical"]], (v) => { sync("mode-select", v); saved(); })])]), el("div", { class: "spacer" }));
+
+    const folder = el("input", { type: "text", class: "input wide", value: st.start_folder || "", "aria-label": t("settings.start_folder") });
+    folder.addEventListener("change", async () => { if (await saveSettings({ start_folder: folder.value.trim() })) saved(); });
+    main.append(el("div", { class: "card" }, [el("h2", { i18n: "settings.folders" }), el("p", { class: "muted small", i18n: "settings.start_folder_note" }),
+      field("settings.start_folder", el("div", { class: "row" }, [folder, NATIVE ? browseButton(folder, "folder") : null]))]), el("div", { class: "spacer" }));
+
+    const idle = select("settings.idle", String(st.idle_minutes), [["15", "settings.idle_15"], ["30", "settings.idle_30"], ["60", "settings.idle_60"], ["120", "settings.idle_120"]], async (v) => {
+      const r = await saveSettings({ idle_minutes: Number(v) });
+      if (!r) return;
+      if (S.work) S.work.idle_limit_s = r.idle_minutes * 60;
+      drawStatus(); saved();
+    });
+    const rec = recentCases();
+    const table = rec.length ? el("div", { class: "table-wrap", tabindex: "0" }, [el("table", { class: "data-table" }, [
+      el("thead", {}, [el("tr", {}, ["settings.col_title", "settings.col_path", "work.user_id", ""].map((k) => el("th", { scope: "col", text: k ? t(k) : "" })))]),
+      el("tbody", {}, rec.map((x) => el("tr", {}, [el("td", { text: x.title || t("cases.untitled") }), el("td", { class: "mono break", text: x.path }), el("td", { text: x.user || "" }),
+        el("td", {}, [el("button", { class: "btn btn-ghost btn-small", type: "button", text: t("cases.forget"), "aria-label": t("settings.forget_one", { path: x.path }),
+          onclick: async () => { forget(x.path); saved(); render(); } })])])))])]) : el("p", { class: "muted", i18n: "settings.no_recent" });
+    main.append(el("div", { class: "card" }, [el("h2", { i18n: "settings.cases" }), el("div", { class: "grid grid-3" }, [idle]),
+      el("p", { class: "muted small", i18n: "settings.idle_note" }), el("h3", { i18n: "cases.recent" }), table,
+      rec.length ? el("div", { class: "btn-row" }, [el("button", { class: "btn btn-ghost", type: "button", i18n: "settings.forget_all", onclick: async () => {
+        if (!(await dialog({ title: t("settings.forget_all"), note: t("settings.forget_all_note"), confirm: "settings.forget_all", danger: true, fields: [] }))) return;
+        await saveSettings({ recent: [] }); saved(); render();
+      } })]) : null]), el("div", { class: "spacer" }));
+
+    const auto = el("input", { type: "checkbox", checked: st.update_check ? "" : null });
+    auto.addEventListener("change", async () => { if (await saveSettings({ update_check: auto.checked })) saved(); });
+    const result = el("p", { class: "small", role: "status", "aria-live": "polite" });
+    if (S.update) result.replaceChildren(...updateLine(S.update));
+    const now = el("button", { class: "btn btn-ghost", type: "button", i18n: "updates.check_now", onclick: async () => {
+      now.disabled = true; result.textContent = t("updates.checking");
+      const r = await checkUpdates(true);
+      now.disabled = false;
+      result.replaceChildren(...(r ? updateLine(r) : []));
+    } });
+    main.append(el("div", { class: "card" }, [el("h2", { i18n: "updates.title" }), el("p", { class: "muted small", i18n: "updates.note" }),
+      el("label", { class: "check-row" }, [auto, el("span", { i18n: "updates.auto" })]), el("div", { class: "btn-row" }, [now]), result]), el("div", { class: "spacer" }));
+
+    main.append(el("div", { class: "card" }, [el("h2", { i18n: "settings.stored" }), el("p", { class: "muted small", i18n: "settings.stored_note" }),
+      el("p", { class: "mono small break", text: st.file || "" })]));
+  }
+
+  // ------------------------------------------------------------------ update check (0.14, UI-20; opt-in)
+  function updateLine(r) {
+    if (r.state === "newer") return [el("span", { text: t("updates.newer", { latest: r.latest, current: r.current }) + " " }),
+      r.url ? el("button", { class: "btn btn-small", type: "button", i18n: "updates.show", onclick: () => openRelease(r.url) }) : null];
+    return [el("span", { class: r.state === "failed" ? "warn-text" : "muted", text: t("updates." + r.state, { current: r.current, reason: r.reason || "" }) })];
+  }
+  function openRelease(url) { api("POST", "open_link", { url }).catch(fail); }
+  async function checkUpdates(asked) {
+    try {
+      const r = await api("POST", "updates/check", {});
+      S.update = r;
+      if (r.state === "newer") toast(t("updates.newer", { latest: r.latest, current: r.current }), "info", r.url ? { label: t("updates.show"), run: () => openRelease(r.url) } : null);
+      else if (asked) toast(t("updates." + r.state, { current: r.current, reason: r.reason || "" }), r.state === "failed" ? "warn" : "info");
+      return r;
+    } catch (e) { if (asked) fail(e); return null; }
+  }
+
   // ------------------------------------------------------------------ start
   async function start() {
     const modeSel = document.getElementById("mode-select"), themeSel = document.getElementById("theme-select"), locSel = document.getElementById("locale-select");
-    S.mode = recall("mode") === "technical" ? "technical" : "plain"; modeSel.value = S.mode;
-    themeSel.value = recall("theme") || "system"; applyTheme(themeSel.value);
+    S.settings = await api("GET", "settings");
+    if (!S.settings.migrated) {                     // once: what earlier versions kept in this browser
+      const moved = { migrated: true };
+      const th = oldStored("theme"), mo = oldStored("mode"), lo = oldStored("locale");
+      if (["system", "light", "dark"].includes(th)) moved.theme = th;
+      if (["plain", "technical"].includes(mo)) moved.mode = mo;
+      if (lo && lo.length <= 20) moved.locale = lo;
+      try {
+        const rec = JSON.parse(oldStored("recent") || "[]");
+        if (Array.isArray(rec) && rec.length) moved.recent = rec.filter((x) => x && x.path).slice(0, 8).map((x) => { const o = {}; for (const k of RECENT_FIELDS) if (x[k]) o[k] = String(x[k]); return o; });
+      } catch (e) { /* nothing usable */ }
+      await saveSettings(moved);
+    }
+    S.mode = S.settings.mode === "technical" ? "technical" : "plain"; modeSel.value = S.mode;
+    themeSel.value = S.settings.theme || "system"; applyTheme(themeSel.value);
     S.locales = await api("GET", "locales");
     locSel.replaceChildren(...S.locales.map((l) => el("option", { value: l.tag, text: l.native_name })));
-    const wanted = recall("locale") || (navigator.language && navigator.language.toLowerCase().startsWith("zh") ? "zh-Hans" : "en-GB");
+    const wanted = S.settings.locale || (navigator.language && navigator.language.toLowerCase().startsWith("zh") ? "zh-Hans" : "en-GB");
     await loadLocale(S.locales.some((l) => l.tag === wanted) ? wanted : "en-GB");
     locSel.value = S.locale;
-    modeSel.addEventListener("change", () => { S.mode = modeSel.value; store("mode", S.mode); applyI18n(); render(); });
+    modeSel.addEventListener("change", () => { S.mode = modeSel.value; saveSettings({ mode: S.mode }); applyI18n(); render(); });
     themeSel.addEventListener("change", () => { applyTheme(themeSel.value); render(); });
     if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (themeSel.value === "system") render(); });
     locSel.addEventListener("change", async () => { try { await loadLocale(locSel.value); render(); } catch (e) { fail(e); } });
@@ -1774,6 +1962,8 @@
     window.addEventListener("hashchange", route);
     route();
     drawStatus();
+    checkPending();
+    if (S.settings.update_check) checkUpdates(false);       // only when switched on in Settings
   }
   start().catch((e) => { document.getElementById("main").textContent = String(e); });
 })();

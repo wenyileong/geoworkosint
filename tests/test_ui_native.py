@@ -102,8 +102,10 @@ def test_menu_runs_fixed_commands_in_the_page():
     actions["Case check"].fn()
     actions["Open a case…"].fn()
     actions["Command palette…  (Ctrl+K)"].fn()
+    actions["Keyboard shortcuts  (?)"].fn()
     assert wv.window.js == ['window.GeoWork && window.GeoWork.command("cases")', 'window.GeoWork && window.GeoWork.command("open_case")',
-                            'window.GeoWork && window.GeoWork.command("palette")']
+                            'window.GeoWork && window.GeoWork.command("palette")',
+                            'window.GeoWork && window.GeoWork.command("shortcuts")']
     actions["Quit"].fn()
     assert wv.window.destroyed
 
@@ -149,7 +151,12 @@ def test_windowed_launcher_probe_and_installer_script(tmp_path):
     assert out.read_text(encoding="utf-8").splitlines()[0] == geoworkosint.__version__
     iss = (root / "packaging" / "installer.iss").read_text(encoding="utf-8")
     assert "PrivilegesRequired=lowest" in iss and "GeoWork OSINT.exe" in iss
-    assert "ChangesAssociations" not in iss and "HKLM" not in iss
+    assert "HKLM" not in iss and "HKA;" not in iss                       # never for other users
+    regs = [ln for ln in iss.splitlines() if ln.startswith("Root:")]
+    assert regs and all(ln.startswith("Root: HKCU;") and "Tasks: " in ln for ln in regs)   # each one only if ticked
+    tasks = [ln for ln in iss.splitlines() if ln.startswith("Name: ") and "Flags: unchecked" in ln]
+    assert len(tasks) == 2                                                  # both choices off unless ticked
+    assert iss.count('--open ""%1"""') == 2
     specfile = (root / "packaging" / "geoworkosint.spec").read_text(encoding="utf-8")
     assert 'name="GeoWork OSINT"' in specfile and "console=False" in specfile
 

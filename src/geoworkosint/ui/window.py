@@ -89,7 +89,7 @@ def build_menu(webview, window, server) -> list:
                    A("Geodesy", go("geodesy")), A("Reference data", go("reference")), A("Measuring", go("media")),
                    A("Sound", go("sound")), A("Case check", go("cases")), Sep(),
                    A("Switch light and dark", go("theme")), A("Plain or technical wording", go("technical"))]),
-        M("Help", [A("Methods", go("methods"))]),
+        M("Help", [A("Methods", go("methods")), A("Keyboard shortcuts  (?)", go("shortcuts"))]),
     ]
 
 
@@ -161,16 +161,20 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m geoworkosint.ui.window", description="GeoWork OSINT in its own window")
     ap.add_argument("--port", type=int, default=None)
     ap.add_argument("--new-instance", action="store_true", help="start even if the program is already running")
+    ap.add_argument("--open", metavar="PATH", help="a case folder or a .gwbackup file to open")
     args = ap.parse_args(argv)
     if not available():
         print("pywebview is not installed, so the interface opens in the browser instead "
               "(python -m pip install pywebview).", flush=True)
-        return browser_main((["--port", str(args.port)] if args.port else []) + (["--new-instance"] if args.new_instance else []))
+        return browser_main((["--port", str(args.port)] if args.port else []) + (["--new-instance"] if args.new_instance else [])
+                            + (["--open", args.open] if args.open else []))
     from . import instance
     from .server import handed_over
-    if not args.new_instance and handed_over(instance):
+    if not args.new_instance and handed_over(instance, open_path=args.open):
         return 0
     server = serve(args.port)
+    if args.open:
+        server.pending.put(args.open)
     held = False if args.new_instance else instance.claim(server, "window")
     print(f"GeoWork OSINT interface in its own window ({server.url}, 127.0.0.1 only)", flush=True)
     try:

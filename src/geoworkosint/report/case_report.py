@@ -198,6 +198,25 @@ def _inline(text: str) -> str:
     return "".join(f"<code>{p}</code>" if i % 2 else p for i, p in enumerate(parts))
 
 
+def _css_string(text: str) -> str:
+    """``text`` as a CSS string that cannot end the string or the style element."""
+    out = text.replace("\\", "\\\\").replace('"', '\\"').replace("<", "\\3c ").replace(">", "\\3e ")
+    return '"' + " ".join(out.split())[:120] + '"'
+
+
+def _print_css(title: str) -> str:
+    """Printing (0.14, UI-18): A4, the title and page numbers in the margins, nothing split that should not be."""
+    margin = "font-family:system-ui,sans-serif;font-size:8.5pt;color:#555"
+    return ("@page{size:A4;margin:20mm 16mm 22mm 16mm;"
+            f"@top-left{{content:{_css_string(title)};{margin}}}"
+            f"@bottom-left{{content:\"GeoWork OSINT case report\";{margin}}}"
+            f"@bottom-right{{content:\"Page \" counter(page) \" of \" counter(pages);{margin}}}}}"
+            "@media print{body{max-width:none;margin:0;padding:0;font-size:11pt;line-height:1.4}"
+            "h1,h2,h3{break-after:avoid;page-break-after:avoid}table,figure,pre,ul{break-inside:avoid}"
+            "thead{display:table-header-group}tr{break-inside:avoid}figure{overflow:visible}pre{white-space:pre-wrap;overflow:visible}"
+            "th{background:#f0f0f0;-webkit-print-color-adjust:exact;print-color-adjust:exact}}")
+
+
 def _html(blocks: list[tuple], title: str) -> str:
     body = []
     for b in blocks:
@@ -220,7 +239,7 @@ def _html(blocks: list[tuple], title: str) -> str:
            "h1,h2,h3{font-family:system-ui,sans-serif;line-height:1.25}table{border-collapse:collapse;margin:0.5rem 0 1rem;font-size:0.9rem}"
            "th,td{border:1px solid #bbb;padding:0.25rem 0.5rem;text-align:left;vertical-align:top}th{background:#f0f0f0}"
            "code,pre{font-family:ui-monospace,Consolas,monospace;font-size:0.85em}pre{background:#f6f6f6;padding:0.75rem;overflow-x:auto}"
-           "figure{margin:1rem 0;overflow-x:auto}figcaption{font-size:0.9rem;color:#444}@media print{body{max-width:none}}")
+           "figure{margin:1rem 0;overflow-x:auto}figcaption{font-size:0.9rem;color:#444}" + _print_css(title))
     return ("<!DOCTYPE html>\n<html lang=\"en-GB\"><head><meta charset=\"utf-8\">"
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">"
             f"<title>{html.escape(title)}</title><style>{css}</style></head><body>\n" + "\n".join(body) + "\n</body></html>\n")

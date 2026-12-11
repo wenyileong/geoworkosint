@@ -47,3 +47,4 @@ bandit,Apache-2.0,A,subprocess,N,build,9,2026-12-06,"Static security analysis of
 pip-audit,Apache-2.0,A,subprocess,N,build,9,2026-12-06,"Checks the build lockfile against published vulnerabilities in CI; not shipped"
 axe-core,MPL-2.0,A,subprocess,N,build,9,2026-12-10,"Accessibility checker (WCAG 2.2 A and AA rules) injected into the browser process during the interface tests (tests/test_ui_accessibility.py); installed by CI with npm, never linked into or shipped with the program"
 Inno Setup,InnoSetup,A,build,Y,build,9,2026-12-10,"Builds the Windows installer (0.12); its setup and uninstall programs are in the installer. Zlib-style terms: use and redistribution for any purpose; modified versions must be marked; acknowledgement appreciated, not required (SPDX InnoSetup, checked against jrsoftware/issrc license.txt)"
+pypdf,BSD-3-Clause,A,import,N,test,9,2026-12-11,Reads the text of PDFs printed in tests (page numbers of printed case reports; 0.14)

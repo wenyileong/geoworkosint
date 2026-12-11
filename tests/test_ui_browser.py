@@ -29,7 +29,7 @@ from conftest import installed_browser, launch_chromium
 BROWSER = installed_browser()
 pytestmark = pytest.mark.skipif(BROWSER is None, reason="no installed Chrome or Edge to drive")
 PASSES = {"u_lead": "lead pass phrase", "u_rev": "reviewer pass phrase"}
-PAGES = ("overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods")
+PAGES = ("overview", "simulator", "calibration", "geodesy", "reference", "media", "sound", "cases", "methods", "settings")
 
 
 @pytest.fixture(scope="module")
