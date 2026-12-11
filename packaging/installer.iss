@@ -43,9 +43,10 @@ Name: "assocbackup"; Description: "Open GeoWork backups (.gwbackup) with GeoWork
 Name: "foldermenu"; Description: "Add ""Open in GeoWork OSINT"" to folders' right-click menu"; GroupDescription: "Optional, for your account only:"; Flags: unchecked
 
 [Registry]
-; .gwbackup: the program is offered for it (OpenWithProgids) and made its default only where nothing else claims it
-Root: HKCU; Subkey: "Software\Classes\.gwbackup"; ValueType: string; ValueName: ""; ValueData: "GeoWorkOSINT.Backup"; Flags: uninsdeletevalue createvalueifdoesntexist; Tasks: assocbackup
-Root: HKCU; Subkey: "Software\Classes\.gwbackup\OpenWithProgids"; ValueType: string; ValueName: "GeoWorkOSINT.Backup"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assocbackup
+; .gwbackup: the program is offered for it (OpenWithProgids) and made its default only where nothing else claims it;
+; uninstalling removes our values, and the keys too once nothing else is left in them
+Root: HKCU; Subkey: "Software\Classes\.gwbackup"; ValueType: string; ValueName: ""; ValueData: "GeoWorkOSINT.Backup"; Flags: uninsdeletevalue uninsdeletekeyifempty createvalueifdoesntexist; Tasks: assocbackup
+Root: HKCU; Subkey: "Software\Classes\.gwbackup\OpenWithProgids"; ValueType: string; ValueName: "GeoWorkOSINT.Backup"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: assocbackup
 Root: HKCU; Subkey: "Software\Classes\GeoWorkOSINT.Backup"; ValueType: string; ValueName: ""; ValueData: "GeoWork OSINT backup"; Flags: uninsdeletekey; Tasks: assocbackup
 Root: HKCU; Subkey: "Software\Classes\GeoWorkOSINT.Backup\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\GeoWork OSINT.exe,0"; Tasks: assocbackup
 Root: HKCU; Subkey: "Software\Classes\GeoWorkOSINT.Backup\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GeoWork OSINT.exe"" --open ""%1"""; Tasks: assocbackup
