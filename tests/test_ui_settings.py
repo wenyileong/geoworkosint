@@ -103,9 +103,10 @@ def test_settings_page_moves_old_storage_and_survives_a_new_port(tmp_path, monke
             page = ctx.new_page()
             page.on("pageerror", lambda e: errors.append(f"page error: {e}"))
             page.on("dialog", lambda d: (errors.append(f"browser pop-up: {d.message}"), d.dismiss()))
-            page.goto(url + "#/overview")                                   # an earlier version's storage, at this address
-            page.evaluate("o => { for (const [k, v] of Object.entries(o)) localStorage.setItem('geowork.' + k, v); }", old)
-            page.reload()
+            # an earlier version's storage at this address, there before the program's own script first runs
+            ctx.add_init_script("""(o => { try { if (location.port === '%s') for (const [k, v] of Object.entries(o))
+                localStorage.setItem('geowork.' + k, v); } catch (e) {} })(%s)""" % (url.split(":")[2].rstrip("/"), json.dumps(old)))
+            page.goto(url + "#/overview")
             page.wait_for_load_state("networkidle")
             page.wait_for_function("() => document.documentElement.dataset.theme === 'dark'")
             stored = json.loads((tmp_path / "s" / "settings.json").read_text())
